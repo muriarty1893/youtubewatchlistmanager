@@ -30,6 +30,10 @@ export interface FakeOptions {
   frozenCount?: number;
   /** first pages offer these "show unavailable" params; reads with them include `hidden` entries */
   unavailableParams?: string;
+  /** removing an entry that isn't there fails the whole request with 400, like YouTube */
+  rejectRemovalsOfMissing?: boolean;
+  /** apply the Nth (1-based) call of a method, then throw an uncertain network error */
+  applyThenFail?: { method: 'addVideos' | 'removeEntries'; call: number };
 }
 
 /** In-memory Watch Later with YouTube-like paging, for testing code that edits the real list. */
@@ -63,6 +67,13 @@ export class FakeWatchLater implements WatchLaterApi {
     if (this.o.alwaysFail?.includes(method)) throw new WlmError('RequestFailed', `fake: ${method} always fails`, { status: 500 });
     const rule = this.o.failOn?.find((f) => f.method === method && f.call === this.calls[method]);
     if (rule) throw rule.error ?? new WlmError('RequestFailed', `fake: ${method} call ${rule.call} fails`, { status: 500 });
+  }
+
+  private maybeFailAfterApply(method: 'addVideos' | 'removeEntries'): void {
+    const rule = this.o.applyThenFail;
+    if (rule && rule.method === method && rule.call === this.calls[method]) {
+      throw new WlmError('RequestFailed', 'fake: connection dropped after applying', { status: 0, uncertain: true });
+    }
   }
 
   private beforeWrite(): void {
@@ -126,6 +137,7 @@ export class FakeWatchLater implements WatchLaterApi {
       else this.list.push(entry);
       if (this.o.addReturnsSetVideoId !== false) added[videoId] = this.o.bogusAddResult ?? entry.entryId;
     }
+    this.maybeFailAfterApply('addVideos');
     return { ok: true, status: 'STATUS_SUCCEEDED', addedSetVideoIds: added };
   }
 
@@ -133,8 +145,12 @@ export class FakeWatchLater implements WatchLaterApi {
     this.log.push(`remove:${entryIds.join(',')}`);
     this.maybeFail('removeEntries');
     this.removeCalls.push([...entryIds]);
+    if (this.o.rejectRemovalsOfMissing && entryIds.some((id) => !this.list.some((x) => x.entryId === id))) {
+      throw new WlmError('Rejected', 'Precondition check failed.', { status: 400, reason: 'Precondition check failed.' });
+    }
     this.beforeWrite();
     this.list = this.list.filter((x) => !entryIds.includes(x.entryId));
+    this.maybeFailAfterApply('removeEntries');
     return { ok: true, status: 'STATUS_SUCCEEDED', addedSetVideoIds: {} };
   }
 }
