@@ -22,6 +22,14 @@ describe.skipIf(!present)('real YouTube responses (tr locale, 2026-11-08)', () =
     expect(p.entries.filter((e) => e.progressPct !== null).length).toBe(4);
   });
 
+  test('"show unavailable" view marks private videos unavailable', () => {
+    const p = parseBrowsePage(load('wl-first-page-unavailable.json'), 0);
+    expect(p.entries).toHaveLength(101);
+    const unavailable = p.entries.filter((e) => !e.available);
+    expect(unavailable).toHaveLength(1);
+    expect(unavailable[0]).toMatchObject({ title: '[Gizli video]', channelName: null, durationSec: null });
+  });
+
   test('continuation page', () => {
     const p = parseBrowsePage(load('wl-continuation.json'), 100);
     expect(p.entries).toHaveLength(100);

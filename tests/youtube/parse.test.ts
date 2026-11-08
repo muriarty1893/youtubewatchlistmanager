@@ -62,6 +62,14 @@ describe('entries', () => {
     });
   });
 
+  test('entry without isPlayable (how YouTube sends private videos) is unavailable', () => {
+    const e = parseBrowsePage(
+      contPage({ items: [pvr({ videoId: 'v', setVideoId: 's', title: '[Gizli video]', isPlayable: null })] }),
+      0,
+    ).entries[0];
+    expect(e?.available).toBe(false);
+  });
+
   test('shorts', () => {
     const e = parseBrowsePage(contPage({ items: [pvr({ videoId: 'v', title: 't', style: 'SHORTS' })] }), 0)
       .entries[0];

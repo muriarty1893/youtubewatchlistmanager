@@ -196,7 +196,8 @@ function parseVideo(r: Obj, position: number, path: string): Entry {
     progressPct,
     thumbnailUrl,
     isShort,
-    available: r.isPlayable !== false,
+    // Playable entries carry isPlayable: true; private/deleted ones omit the field.
+    available: r.isPlayable === true,
   };
 }
 

@@ -17,11 +17,13 @@ export interface PvrOpts {
   progress?: number;
   thumbs?: string[];
   style?: string;
-  isPlayable?: boolean;
+  /** null omits the field, as YouTube does for private/deleted videos */
+  isPlayable?: boolean | null;
 }
 
 export function pvr(o: PvrOpts): Obj {
-  const r: Obj = { videoId: o.videoId, title: runs(o.title), isPlayable: o.isPlayable ?? true };
+  const r: Obj = { videoId: o.videoId, title: runs(o.title) };
+  if (o.isPlayable !== null) r.isPlayable = o.isPlayable ?? true;
   const setVideoId = o.setVideoId === undefined ? `set-${o.videoId}` : o.setVideoId;
   if (setVideoId !== null) r.setVideoId = setVideoId;
   if (o.channel !== undefined) {
