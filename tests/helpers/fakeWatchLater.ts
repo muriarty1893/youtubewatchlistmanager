@@ -37,6 +37,8 @@ export class FakeWatchLater implements WatchLaterApi {
   readonly removeCalls: string[][] = [];
   readonly addCalls: string[][] = [];
   readonly calls: Record<Method, number> = { loadPage: 0, addVideos: 0, removeEntries: 0 };
+  /** every call in order, e.g. "load", "add:a,b", "remove:s1" */
+  readonly log: string[] = [];
   private list: Item[];
   private snapshot: Item[] = [];
   private staleLeft = 0;
@@ -81,6 +83,7 @@ export class FakeWatchLater implements WatchLaterApi {
   }
 
   async loadPage(o: { continuation: string | null; startPosition: number; showUnavailableParams?: string | null }): Promise<ParsedPage> {
+    this.log.push('load');
     this.maybeFail('loadPage');
     const first = o.continuation === null;
     if (first) {
@@ -109,6 +112,7 @@ export class FakeWatchLater implements WatchLaterApi {
   }
 
   async addVideos(videoIds: string[]): Promise<EditOutcome> {
+    this.log.push(`add:${videoIds.join(',')}`);
     this.maybeFail('addVideos');
     this.addCalls.push([...videoIds]);
     this.beforeWrite();
@@ -126,6 +130,7 @@ export class FakeWatchLater implements WatchLaterApi {
   }
 
   async removeEntries(entryIds: string[]): Promise<EditOutcome> {
+    this.log.push(`remove:${entryIds.join(',')}`);
     this.maybeFail('removeEntries');
     this.removeCalls.push([...entryIds]);
     this.beforeWrite();
