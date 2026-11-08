@@ -11,9 +11,19 @@
     "postinstall": "wxt prepare"
   },
   "devDependencies": {
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@wxt-dev/module-react": "^1.2.2",
+    "happy-dom": "^21.0.4",
     "typescript": "^7.0.2",
     "vitest": "^5.1.0",
     "wxt": "^0.21.5"
+  },
+  "dependencies": {
+    "@tanstack/react-virtual": "^3.14.26",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
   }
 }
