@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react';
 import { createController, type Controller } from '../../src/app/controller';
-import { memoryKV } from '../../src/store/kv';
+import { memoryKV, type KV } from '../../src/store/kv';
 import { App } from '../../src/ui/App';
 import type { WatchLaterApi } from '../../src/youtube/api';
 import { FakeWatchLater, type FakeOptions } from '../helpers/fakeWatchLater';
@@ -13,12 +13,13 @@ export async function renderApp(
   videoIds: string[],
   opts: FakeOptions = { pageSize: 50 },
   wrapApi: (fake: FakeWatchLater) => WatchLaterApi = (f) => f,
+  kv: KV = memoryKV(),
 ) {
   const fake = new FakeWatchLater(videoIds, opts);
   let n = 0;
   const c: Controller = createController({
     api: wrapApi(fake),
-    kv: memoryKV(),
+    kv,
     now: () => Date.now(),
     sleep: async () => {},
     newId: () => `id${++n}`,

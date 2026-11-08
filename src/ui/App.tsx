@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Controller } from '../app/controller';
+import { ActivityPanel } from './ActivityPanel';
+import { Banners } from './Banners';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Filters } from './Filters';
 import { fmt } from './format';
@@ -14,13 +16,16 @@ export interface AppProps {
   controller: Controller;
   /** fixed viewport for tests (no layout in happy-dom) */
   initialRect?: { width: number; height: number };
+  /** opens the Plan 1 connection test (provided by the content script) */
+  onRunSelfTest?: () => void;
 }
 
-export function App({ controller, initialRect }: AppProps) {
+export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const state = useController(controller);
   const entries = controller.visible();
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -93,7 +98,8 @@ export function App({ controller, initialRect }: AppProps) {
   return (
     <div className="wlm-app" ref={rootRef} tabIndex={0} onKeyDown={onKeyDown}>
       <style>{CSS}</style>
-      <TopBar controller={controller} state={state} />
+      <TopBar controller={controller} state={state} onActivity={() => setActivityOpen((o) => !o)} />
+      <Banners controller={controller} state={state} />
       <Filters controller={controller} state={state} matching={entries.length} searchRef={searchRef} />
       <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} initialRect={initialRect} />
       <SelectionBar
@@ -103,6 +109,9 @@ export function App({ controller, initialRect }: AppProps) {
         onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
         onClear={() => controller.clearSelection()}
       />
+      {activityOpen && (
+        <ActivityPanel controller={controller} state={state} onClose={() => setActivityOpen(false)} onRunSelfTest={onRunSelfTest} />
+      )}
       {confirmIds !== null && (
         <ConfirmDialog
           title={`Remove ${fmt(confirmIds.length)} videos from Watch Later?`}
