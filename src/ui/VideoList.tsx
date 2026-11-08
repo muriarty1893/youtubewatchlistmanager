@@ -1,7 +1,9 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
+import { isFiltered } from '../view/query';
 import type { Selection } from '../view/selection';
+import { ROW_DRAG_TYPE } from './DropOverlay';
 import type { Entry } from '../youtube/types';
 import { Row } from './Row';
 
@@ -18,6 +20,8 @@ export interface VideoListProps {
 
 export function VideoList({ controller, state, entries, focusedId, initialRect }: VideoListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const canReorder = state.query.sort === 'custom' && !isFiltered(state.query);
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => parentRef.current,
@@ -85,6 +89,37 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
         drag.current = null;
         parentRef.current?.releasePointerCapture?.(e.pointerId);
       }}
+      onDragStart={(e) => {
+        const handle = (e.target as HTMLElement).closest('[data-handle]');
+        const row = handle?.closest<HTMLElement>('.row');
+        if (!canReorder || !row?.dataset.videoId || !row.dataset.entryId) return;
+        drag.current = null;
+        const entryId = row.dataset.entryId;
+        const ids = state.selection.ids.has(entryId)
+          ? entries.filter((x) => state.selection.ids.has(x.entryId)).map((x) => x.videoId)
+          : [row.dataset.videoId];
+        e.dataTransfer.setData(ROW_DRAG_TYPE, JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = 'move';
+      }}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes(ROW_DRAG_TYPE)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
+        setDropTarget(row?.dataset.videoId ?? null);
+      }}
+      onDragLeave={() => setDropTarget(null)}
+      onDrop={(e) => {
+        const raw = e.dataTransfer.getData(ROW_DRAG_TYPE);
+        if (!raw) return;
+        e.preventDefault();
+        e.stopPropagation();
+        const row = (e.target as HTMLElement).closest<HTMLElement>('.row');
+        const before = row?.dataset.videoId;
+        setDropTarget(null);
+        const ids = JSON.parse(raw) as string[];
+        if (before && !ids.includes(before)) controller.move(ids, { before });
+      }}
     >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map((item) => {
@@ -98,8 +133,8 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
               pending={state.pendingRemoval.has(e.entryId)}
               isNew={state.newIds.has(e.videoId)}
               focused={e.entryId === focusedId}
-              draggable={false}
-              dropBefore={false}
+              draggable={canReorder}
+              dropBefore={dropTarget === e.videoId}
               onCheck={onCheck}
             />
           );

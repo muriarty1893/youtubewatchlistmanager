@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import type { Controller } from '../app/controller';
+import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import type { AddResult, Controller } from '../app/controller';
 import type { Entry } from '../youtube/types';
 import { ActivityPanel } from './ActivityPanel';
 import { Banners } from './Banners';
 import { ConfirmDialog } from './ConfirmDialog';
+import { DropOverlay, isLinkDrag } from './DropOverlay';
 import { Filters } from './Filters';
 import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
@@ -29,6 +30,55 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [triage, setTriage] = useState<Entry[] | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const [toast, setToast] = useState<string | null>(null);
+  const dragDepth = useRef(0);
+
+  useEffect(() => {
+    if (toast === null) return;
+    const t = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(t);
+  }, [toast]);
+
+  const addText = (text: string) => {
+    const r: AddResult = controller.addFromText(text);
+    if (r.overCapacity) setToast(`Watch Later would exceed ${fmt(5000)} videos — nothing added.`);
+    else if (r.queued.length + r.alreadyPresent.length + r.notYouTube.length === 0) setToast('No YouTube links found.');
+    else {
+      setToast(
+        `Added to queue: ${fmt(r.queued.length)} · Already in Watch Later: ${fmt(r.alreadyPresent.length)} · Not YouTube links: ${fmt(r.notYouTube.length)}`,
+      );
+    }
+  };
+
+  const onDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    dragDepth.current++;
+    setDropping(true);
+  };
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (isLinkDrag(e.dataTransfer?.types)) e.preventDefault();
+  };
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropping(false);
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDropping(false);
+    addText(`${e.dataTransfer.getData('text/uri-list')}\n${e.dataTransfer.getData('text/plain')}`);
+  };
+  const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
+    if (isTypingTarget(e.target)) return;
+    const text = e.clipboardData.getData('text');
+    if (text) {
+      e.preventDefault();
+      addText(text);
+    }
+  };
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -99,7 +149,17 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   };
 
   return (
-    <div className="wlm-app" ref={rootRef} tabIndex={0} onKeyDown={onKeyDown}>
+    <div
+      className="wlm-app"
+      ref={rootRef}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onPaste={onPaste}
+    >
       <style>{CSS}</style>
       <TopBar
         controller={controller}
@@ -120,6 +180,8 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
       {activityOpen && (
         <ActivityPanel controller={controller} state={state} onClose={() => setActivityOpen(false)} onRunSelfTest={onRunSelfTest} />
       )}
+      {dropping && <DropOverlay />}
+      {toast && <div className="toast">{toast}</div>}
       {triage !== null && (
         <TriageView
           controller={controller}
