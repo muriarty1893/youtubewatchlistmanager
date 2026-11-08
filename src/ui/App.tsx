@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Controller } from '../app/controller';
+import type { Entry } from '../youtube/types';
 import { ActivityPanel } from './ActivityPanel';
 import { Banners } from './Banners';
 import { ConfirmDialog } from './ConfirmDialog';
@@ -9,6 +10,7 @@ import { isTypingTarget } from './keyboard';
 import { SelectionBar } from './SelectionBar';
 import { CSS } from './styles';
 import { TopBar } from './TopBar';
+import { TriageView } from './TriageView';
 import { useController } from './useController';
 import { VideoList } from './VideoList';
 
@@ -26,6 +28,7 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
+  const [triage, setTriage] = useState<Entry[] | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -98,7 +101,12 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   return (
     <div className="wlm-app" ref={rootRef} tabIndex={0} onKeyDown={onKeyDown}>
       <style>{CSS}</style>
-      <TopBar controller={controller} state={state} onActivity={() => setActivityOpen((o) => !o)} />
+      <TopBar
+        controller={controller}
+        state={state}
+        onActivity={() => setActivityOpen((o) => !o)}
+        onTriage={() => setTriage(controller.visible())}
+      />
       <Banners controller={controller} state={state} />
       <Filters controller={controller} state={state} matching={entries.length} searchRef={searchRef} />
       <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} initialRect={initialRect} />
@@ -111,6 +119,16 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
       />
       {activityOpen && (
         <ActivityPanel controller={controller} state={state} onClose={() => setActivityOpen(false)} onRunSelfTest={onRunSelfTest} />
+      )}
+      {triage !== null && (
+        <TriageView
+          controller={controller}
+          entries={triage}
+          onExit={() => {
+            setTriage(null);
+            rootRef.current?.focus();
+          }}
+        />
       )}
       {confirmIds !== null && (
         <ConfirmDialog
