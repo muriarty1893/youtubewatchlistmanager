@@ -33,7 +33,7 @@ export interface FakeOptions {
   /** removing an entry that isn't there fails the whole request with 400, like YouTube */
   rejectRemovalsOfMissing?: boolean;
   /** apply the Nth (1-based) call of a method, then throw an uncertain network error */
-  applyThenFail?: { method: 'addVideos' | 'removeEntries'; call: number };
+  applyThenFail?: { method: 'addVideos' | 'removeEntries'; call: number; error?: WlmError };
 }
 
 /** In-memory Watch Later with YouTube-like paging, for testing code that edits the real list. */
@@ -72,7 +72,7 @@ export class FakeWatchLater implements WatchLaterApi {
   private maybeFailAfterApply(method: 'addVideos' | 'removeEntries'): void {
     const rule = this.o.applyThenFail;
     if (rule && rule.method === method && rule.call === this.calls[method]) {
-      throw new WlmError('RequestFailed', 'fake: connection dropped after applying', { status: 0, uncertain: true });
+      throw rule.error ?? new WlmError('RequestFailed', 'fake: connection dropped after applying', { status: 0, uncertain: true });
     }
   }
 

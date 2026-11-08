@@ -9,6 +9,8 @@ export interface OpItem {
   title: string;
   state: ItemState;
   error?: string;
+  /** index in the custom order when the removal was requested (for undo) */
+  customIndex?: number | null;
 }
 
 export type OpStatus = 'queued' | 'running' | 'done' | 'partial' | 'failed' | 'paused';

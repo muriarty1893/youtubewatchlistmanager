@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { AddResult, Controller } from '../app/controller';
+import type { HistoryRecord } from '../app/types';
 import type { Entry } from '../youtube/types';
 import { ActivityPanel } from './ActivityPanel';
 import { Banners } from './Banners';
@@ -27,7 +28,7 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const state = useController(controller);
   const entries = controller.visible();
   const [focusedId, setFocusedId] = useState<string | null>(null);
-  const [confirmIds, setConfirmIds] = useState<string[] | null>(null);
+  const [confirm, setConfirm] = useState<{ kind: 'remove'; ids: string[] } | { kind: 'undo'; record: HistoryRecord } | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [triage, setTriage] = useState<Entry[] | null>(null);
   const [dropping, setDropping] = useState(false);
@@ -93,7 +94,18 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const requestRemove = (ids: string[]) => {
     if (ids.length === 0) return;
     if (ids.length === 1) controller.remove(ids);
-    else setConfirmIds(ids);
+    else setConfirm({ kind: 'remove', ids });
+  };
+
+  /** Undoing an add removes videos again: more than one asks first, like any bulk removal. */
+  const requestUndo = (opId?: string) => {
+    const target = controller.undoTarget(opId);
+    if (target === null) {
+      controller.undo(opId);
+      return;
+    }
+    if (target.kind === 'add' && target.items.length > 1) setConfirm({ kind: 'undo', record: target });
+    else controller.undo(target.opId);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -101,7 +113,8 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
       if (e.key === 'Escape') (e.target as HTMLElement).blur();
       return;
     }
-    if (confirmIds !== null) return;
+    if (confirm !== null) return;
+    if (e.repeat && e.key === 'Delete') return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (e.ctrlKey || e.metaKey) {
       if (key === 'a') {
@@ -109,7 +122,7 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
         controller.selectAllMatching();
       } else if (key === 'z') {
         e.preventDefault();
-        controller.undo();
+        requestUndo();
       }
       return;
     }
@@ -178,7 +191,13 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
         onClear={() => controller.clearSelection()}
       />
       {activityOpen && (
-        <ActivityPanel controller={controller} state={state} onClose={() => setActivityOpen(false)} onRunSelfTest={onRunSelfTest} />
+        <ActivityPanel
+          controller={controller}
+          state={state}
+          onClose={() => setActivityOpen(false)}
+          onUndo={requestUndo}
+          onRunSelfTest={onRunSelfTest}
+        />
       )}
       {dropping && <DropOverlay />}
       {toast && <div className="toast">{toast}</div>}
@@ -192,18 +211,23 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
           }}
         />
       )}
-      {confirmIds !== null && (
+      {confirm !== null && (
         <ConfirmDialog
-          title={`Remove ${fmt(confirmIds.length)} videos from Watch Later?`}
-          body="A backup of your list is saved first."
+          title={`Remove ${fmt(confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length)} videos from Watch Later?`}
+          body={
+            confirm.kind === 'remove'
+              ? 'A backup of your list is saved first.'
+              : `This undoes “${confirm.record.label}”. A backup of your list is saved first.`
+          }
           confirmLabel="Remove"
           onConfirm={() => {
-            controller.remove(confirmIds);
-            setConfirmIds(null);
+            if (confirm.kind === 'remove') controller.remove(confirm.ids);
+            else controller.undo(confirm.record.opId);
+            setConfirm(null);
             rootRef.current?.focus();
           }}
           onCancel={() => {
-            setConfirmIds(null);
+            setConfirm(null);
             rootRef.current?.focus();
           }}
         />

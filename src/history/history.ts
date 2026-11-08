@@ -11,8 +11,18 @@ export function createHistory(kv: KV) {
   const list = async () => (await kv.get<HistoryRecord[]>(KEYS.history)) ?? [];
   return {
     list,
+    /** Adds a record; a second record for the same operation (e.g. after Retry) is merged into the first. */
     async record(r: Omit<HistoryRecord, 'undone'>): Promise<void> {
-      await kv.set(KEYS.history, [{ ...r, undone: false }, ...(await list())].slice(0, MAX_HISTORY));
+      const records = await list();
+      const i = records.findIndex((x) => x.opId === r.opId);
+      if (i >= 0) {
+        const prev = records[i]!;
+        const known = new Set(prev.items.map((x) => x.videoId));
+        records[i] = { ...prev, items: [...prev.items, ...r.items.filter((x) => !known.has(x.videoId))] };
+        await kv.set(KEYS.history, records);
+        return;
+      }
+      await kv.set(KEYS.history, [{ ...r, undone: false }, ...records].slice(0, MAX_HISTORY));
     },
     async markUndone(opId: string): Promise<void> {
       await kv.set(

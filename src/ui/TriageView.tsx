@@ -13,6 +13,8 @@ export function TriageView({ controller, entries, onExit }: { controller: Contro
   const unsent = useRef<string[]>([]);
   const sentIn = useRef(new Map<string, { opId: string; size: number }>());
   const rootRef = useRef<HTMLDivElement>(null);
+  // all batches of one triage session share one backup
+  const backupGroup = useRef(`triage-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
   useEffect(() => rootRef.current?.focus(), []);
 
@@ -20,7 +22,9 @@ export function TriageView({ controller, entries, onExit }: { controller: Contro
     const ids = unsent.current;
     if (ids.length === 0) return;
     unsent.current = [];
-    const op = controller.remove(ids, `Triage: remove ${fmt(ids.length)} video${ids.length === 1 ? '' : 's'}`);
+    const op = controller.remove(ids, `Triage: remove ${fmt(ids.length)} video${ids.length === 1 ? '' : 's'}`, {
+      backupGroup: backupGroup.current,
+    });
     if (op) for (const id of ids) sentIn.current.set(id, { opId: op.id, size: ids.length });
   };
 

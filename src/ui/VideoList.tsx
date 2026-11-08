@@ -39,11 +39,15 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
       : {}),
   });
 
+  // Scroll to the focused row only when focus moves, not on every list change.
+  const entriesRef = useRef(entries);
+  entriesRef.current = entries;
   useEffect(() => {
     if (focusedId === null) return;
-    const index = entries.findIndex((e) => e.entryId === focusedId);
+    const index = entriesRef.current.findIndex((e) => e.entryId === focusedId);
     if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' });
-  }, [focusedId, entries, virtualizer]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusedId]);
 
   // Drag across rows (starting on a row's empty space) to select a range.
   const drag = useRef<{ base: Selection; fromId: string; fromIndex: number; moved: boolean } | null>(null);
@@ -75,6 +79,11 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
       onPointerMove={(e) => {
         const d = drag.current;
         if (d === null || entries.length === 0) return;
+        if (e.buttons === 0) {
+          // the button was released somewhere we didn't hear about
+          drag.current = null;
+          return;
+        }
         const index = indexAt(e.clientY);
         if (index !== d.fromIndex || d.moved) {
           d.moved = true;
@@ -88,6 +97,12 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
       onPointerUp={(e) => {
         drag.current = null;
         parentRef.current?.releasePointerCapture?.(e.pointerId);
+      }}
+      onPointerCancel={() => {
+        drag.current = null;
+      }}
+      onLostPointerCapture={() => {
+        drag.current = null;
       }}
       onDragStart={(e) => {
         const handle = (e.target as HTMLElement).closest('[data-handle]');

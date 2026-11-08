@@ -35,7 +35,7 @@ export const Row = memo(function Row(p: RowProps) {
       />
       <span className="pos">#{e.position + 1}</span>
       <div className="thumb">
-        <img src={thumbFor(e.videoId, e.thumbnailUrl)} loading="lazy" alt="" />
+        <img src={thumbFor(e.videoId, e.thumbnailUrl)} loading="lazy" alt="" draggable={false} />
         {e.durationSec !== null && <span className="dur">{formatDuration(e.durationSec)}</span>}
         {e.progressPct !== null && <span className="progress" style={{ width: `${e.progressPct}%` }} />}
       </div>

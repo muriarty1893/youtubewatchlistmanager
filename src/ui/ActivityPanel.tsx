@@ -15,10 +15,11 @@ const STATUS: Record<Operation['status'], string> = {
 
 export const progressOf = (op: Operation) => op.items.filter((i) => i.state === 'confirmed' || i.state === 'already').length;
 
-export function ActivityPanel({ controller, state, onClose, onRunSelfTest }: {
+export function ActivityPanel({ controller, state, onClose, onUndo, onRunSelfTest }: {
   controller: Controller;
   state: AppState;
   onClose: () => void;
+  onUndo: (opId: string) => void;
   onRunSelfTest?: (() => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -71,7 +72,7 @@ export function ActivityPanel({ controller, state, onClose, onRunSelfTest }: {
           <div className="line">
             <span style={{ flex: 1 }}>{r.label}</span>
             <span className="muted">{new Date(r.at).toLocaleString()}</span>
-            <button type="button" disabled={r.undone} onClick={() => controller.undo(r.opId)}>
+            <button type="button" disabled={r.undone} onClick={() => onUndo(r.opId)}>
               {r.undone ? 'Undone' : 'Undo'}
             </button>
           </div>

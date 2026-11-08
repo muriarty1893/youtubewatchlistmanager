@@ -58,9 +58,11 @@ export interface Controller {
   dragSelect(base: Selection, fromId: string, toId: string): void;
   selectAllMatching(): void;
   clearSelection(): void;
-  remove(entryIds: string[], label?: string): Operation | null;
+  remove(entryIds: string[], label?: string, opts?: { backupGroup?: string }): Operation | null;
   addFromText(text: string): AddResult;
   undo(opId?: string): void;
+  /** What undo(opId) would act on, without doing it (null: nothing / refused). */
+  undoTarget(opId?: string): HistoryRecord | null;
   move(videoIds: string[], to: 'top' | 'bottom' | { before: string }): void;
   retry(opId: string): void;
   discard(opId: string): void;
@@ -90,6 +92,20 @@ export function createController(d: ControllerDeps): Controller {
   const backups = createBackups(d.kv, d.now, d.newId);
   const listeners = new Set<() => void>();
   let work: Promise<void> = Promise.resolve();
+  const sessionStart = d.now();
+  /** history records with an undo operation in flight */
+  const undoing = new Set<string>();
+  const backupGroupOf = new Map<string, string>();
+  const backedUpGroups = new Set<string>();
+  let refreshing: Promise<void> | null = null;
+
+  // Full list loads and queue batches never interleave: both run inside this section.
+  let lockTail: Promise<unknown> = Promise.resolve();
+  function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+    const run = lockTail.then(fn);
+    lockTail = run.catch(() => {});
+    return run;
+  }
 
   let state: AppState = {
     list: null,
@@ -138,12 +154,12 @@ export function createController(d: ControllerDeps): Controller {
     void saveOrder(order);
   }
 
-  async function loadFull(): Promise<void> {
+  async function loadFull(opts: { quiet?: boolean } = {}): Promise<void> {
     set({ sync: { phase: 'loading', loaded: 0, total: state.list?.totalCount ?? 0, error: null } });
     try {
       const r = await sync.fullRefresh((loaded, total) => set({ sync: { phase: 'loading', loaded, total, error: null } }));
       applyList(r.list);
-      if (r.removedElsewhere.length > 0) {
+      if (!opts.quiet && r.removedElsewhere.length > 0) {
         set({ notice: `${plural(r.removedElsewhere.length, 'video')} ${r.removedElsewhere.length === 1 ? 'was' : 'were'} removed elsewhere` });
       }
       set({ sync: { phase: 'idle', loaded: r.list.entries.length, total: r.list.totalCount, error: null } });
@@ -156,15 +172,20 @@ export function createController(d: ControllerDeps): Controller {
   const queue = createQueue({
     api: d.api,
     kv: d.kv,
+    // Called by the queue from inside its exclusive batch: must not take the lock again.
     reconcileList: async () => {
-      await loadFull();
+      await loadFull({ quiet: true });
       return state.list!.entries;
     },
     beforeRemove: async (op) => {
       if (state.list === null) return;
+      const group = backupGroupOf.get(op.id);
+      if (group !== undefined && backedUpGroups.has(group)) return;
       await backups.save(state.list.entries, op.label);
+      if (group !== undefined) backedUpGroups.add(group);
       set({ backups: await backups.list() });
     },
+    exclusive,
     now: d.now,
     sleep: d.sleep,
     newId: d.newId,
@@ -185,6 +206,7 @@ export function createController(d: ControllerDeps): Controller {
   queue.onFinished((op) => later(() => finished(structuredClone(op))));
 
   async function finished(op: Operation): Promise<void> {
+    if (op.undoOf !== null) undoing.delete(op.undoOf);
     if (op.kind === 'remove') await finishedRemove(op);
     else await finishedAdd(op);
     set({ history: await history.list() });
@@ -208,25 +230,52 @@ export function createController(d: ControllerDeps): Controller {
           kind: 'remove',
           at: d.now(),
           label: op.label,
-          items: done.map((i) => {
-            const idx = state.customOrder.indexOf(i.videoId);
-            return { videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: idx === -1 ? null : idx };
-          }),
+          items: done.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: i.customIndex ?? null })),
           orderBefore: null,
         });
       }
       applyList(list);
       await saveList(list);
     }
-    if (op.undoOf !== null) await history.markUndone(op.undoOf);
+    if (op.undoOf !== null && op.status === 'done') await history.markUndone(op.undoOf);
     const failed = total - done.length;
     const verb = op.undoOf !== null ? 'Undo: removed' : 'Removed';
+    const discarded = op.items.some((i) => i.error === 'Discarded');
     set({
-      notice:
-        failed === 0
+      notice: discarded
+        ? `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — the rest were discarded`
+        : failed === 0
           ? `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — confirmed by YouTube`
           : `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — ${failed.toLocaleString('en-US')} failed (Retry)`,
     });
+  }
+
+  /** New videos land at the top: one first-page read brings their details in. Runs exclusively. */
+  async function mergeAdded(doneIds: Set<string>, orderOverride: string[] | undefined): Promise<void> {
+    if (state.list === null) return;
+    try {
+      const page = await d.api.loadPage({ continuation: null, startPosition: 0, showUnavailableParams: state.list.showUnavailableParams });
+      const known = new Set(state.list.entries.map((e) => e.entryId));
+      const fresh = page.entries.filter((e) => !known.has(e.entryId));
+      const missing = [...doneIds].some(
+        (v) => !state.list!.entries.some((e) => e.videoId === v) && !fresh.some((e) => e.videoId === v),
+      );
+      if (missing) {
+        await loadFull({ quiet: true });
+        if (orderOverride) applyList(state.list!, { orderOverride });
+        return;
+      }
+      const list: CachedList = {
+        ...state.list,
+        entries: [...fresh, ...state.list.entries].map((e, i) => ({ ...e, position: i })),
+        totalCount: page.totalCount ?? state.list.totalCount + fresh.length,
+        syncedAt: d.now(),
+      };
+      applyList(list, orderOverride ? { orderOverride } : {});
+      await saveList(list);
+    } catch {
+      await loadFull({ quiet: true }).catch(() => {});
+    }
   }
 
   async function finishedAdd(op: Operation): Promise<void> {
@@ -245,33 +294,11 @@ export function createController(d: ControllerDeps): Controller {
             .map((i) => ({ videoId: i.videoId, index: i.customIndex! })),
         );
       }
-      await history.markUndone(op.undoOf);
+      if (op.status === 'done') await history.markUndone(op.undoOf);
     }
 
     // New videos land at the top: one first-page read brings their details in.
-    if (state.list !== null && done.length > 0) {
-      try {
-        const page = await d.api.loadPage({ continuation: null, startPosition: 0, showUnavailableParams: state.list.showUnavailableParams });
-        const known = new Set(state.list.entries.map((e) => e.entryId));
-        const fresh = page.entries.filter((e) => !known.has(e.entryId));
-        const missing = [...doneIds].some((v) => !state.list!.entries.some((e) => e.videoId === v) && !fresh.some((e) => e.videoId === v));
-        if (missing) {
-          await loadFull();
-          if (orderOverride) applyList(state.list!, { orderOverride });
-        } else {
-          const list: CachedList = {
-            ...state.list,
-            entries: [...fresh, ...state.list.entries].map((e, i) => ({ ...e, position: i })),
-            totalCount: page.totalCount ?? state.list.totalCount + fresh.length,
-            syncedAt: d.now(),
-          };
-          applyList(list, orderOverride ? { orderOverride } : {});
-          await saveList(list);
-        }
-      } catch {
-        await loadFull().catch(() => {});
-      }
-    }
+    if (state.list !== null && done.length > 0) await exclusive(() => mergeAdded(doneIds, orderOverride));
 
     if (op.undoOf === null && done.length > 0) {
       await history.record({
@@ -302,25 +329,38 @@ export function createController(d: ControllerDeps): Controller {
     return out;
   }
 
-  async function refresh(force = false): Promise<void> {
-    await queue.idle();
-    try {
-      if (!force && state.list !== null) {
-        if ((await sync.quickCheck(state.list)) === 'unchanged') {
-          const list = { ...state.list, syncedAt: d.now() };
-          set({ list, sync: { phase: 'idle', loaded: list.entries.length, total: list.totalCount, error: null } });
-          await saveList(list);
-          return;
-        }
+  /** One refresh at a time; it waits for queued work and runs exclusively with queue batches. */
+  function refresh(force = false): Promise<void> {
+    refreshing ??= (async () => {
+      try {
+        await queue.idle();
+        await work;
+        await exclusive(async () => {
+          if (!force && state.list !== null) {
+            if ((await sync.quickCheck(state.list)) === 'unchanged') {
+              const list = { ...state.list, syncedAt: d.now() };
+              set({ list, sync: { phase: 'idle', loaded: list.entries.length, total: list.totalCount, error: null } });
+              await saveList(list);
+              return;
+            }
+          }
+          await loadFull();
+        });
+      } catch (e) {
+        set({ sync: { ...state.sync, phase: 'error', error: serializeError(e) } });
+      } finally {
+        refreshing = null;
       }
-      await loadFull();
-    } catch (e) {
-      set({ sync: { ...state.sync, phase: 'error', error: serializeError(e) } });
-    }
+    })();
+    return refreshing;
   }
 
-  function findRecord(opId?: string): HistoryRecord | undefined {
-    return opId === undefined ? state.history.find((r) => !r.undone) : state.history.find((r) => r.opId === opId);
+  const busy = () => queue.operations().some((o) => o.status === 'queued' || o.status === 'running');
+
+  function undoTarget(opId?: string): HistoryRecord | null {
+    if (opId !== undefined) return state.history.find((r) => r.opId === opId && !r.undone) ?? null;
+    if (busy()) return null;
+    return state.history.find((r) => !r.undone && r.at >= sessionStart && !undoing.has(r.opId)) ?? null;
   }
 
   return {
@@ -375,16 +415,22 @@ export function createController(d: ControllerDeps): Controller {
       set({ selection: emptySelection });
     },
 
-    remove(entryIds, label) {
+    remove(entryIds, label, opts) {
       if (state.list === null) return null;
       const byId = new Map(state.list.entries.map((e) => [e.entryId, e]));
       const items = [...new Set(entryIds)]
         .filter((id) => byId.has(id) && !state.pendingRemoval.has(id))
-        .map((id) => ({ entryId: id, videoId: byId.get(id)!.videoId, title: byId.get(id)!.title }));
+        .map((id) => {
+          const videoId = byId.get(id)!.videoId;
+          const idx = state.customOrder.indexOf(videoId);
+          return { entryId: id, videoId, title: byId.get(id)!.title, customIndex: idx === -1 ? null : idx };
+        });
       if (items.length === 0) return null;
       const taken = new Set(items.map((i) => i.entryId));
       set({ selection: { ids: new Set([...state.selection.ids].filter((id) => !taken.has(id))), anchor: state.selection.anchor } });
-      return queue.enqueueRemove(items, label ?? `Remove ${plural(items.length, 'video')}`);
+      const op = queue.enqueueRemove(items, label ?? `Remove ${plural(items.length, 'video')}`);
+      if (opts?.backupGroup !== undefined) backupGroupOf.set(op.id, opts.backupGroup);
+      return op;
     },
 
     addFromText(text) {
@@ -403,9 +449,22 @@ export function createController(d: ControllerDeps): Controller {
       return { queued, alreadyPresent, notYouTube, overCapacity };
     },
 
+    undoTarget,
+
     undo(opId) {
-      const rec = findRecord(opId);
-      if (!rec || rec.undone) return;
+      if (opId === undefined && busy()) {
+        set({ notice: 'Wait for the current change to finish before undoing.' });
+        return;
+      }
+      const rec = undoTarget(opId);
+      if (!rec) {
+        if (opId === undefined) set({ notice: 'Nothing to undo from this session.' });
+        return;
+      }
+      if (undoing.has(rec.opId)) {
+        set({ notice: 'Already undoing that.' });
+        return;
+      }
       const nothing = () =>
         later(async () => {
           await history.markUndone(rec.opId);
@@ -426,12 +485,14 @@ export function createController(d: ControllerDeps): Controller {
         const present = new Set(list.map((e) => e.videoId));
         const toAdd = rec.items.filter((i) => !present.has(i.videoId));
         if (toAdd.length === 0) return nothing();
+        undoing.add(rec.opId);
         queue.enqueueAdd(toAdd.map((i) => ({ videoId: i.videoId, title: i.title })), `Undo: re-add ${plural(toAdd.length, 'video')}`, rec.opId);
         return;
       }
       const videos = new Set(rec.items.map((i) => i.videoId));
       const toRemove = list.filter((e) => videos.has(e.videoId) && !state.pendingRemoval.has(e.entryId));
       if (toRemove.length === 0) return nothing();
+      undoing.add(rec.opId);
       queue.enqueueRemove(
         toRemove.map((e) => ({ entryId: e.entryId, videoId: e.videoId, title: e.title })),
         `Undo: remove ${plural(toRemove.length, 'video')}`,

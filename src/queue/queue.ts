@@ -21,10 +21,16 @@ export interface QueueDeps {
   writeDelayMs?: number;
   batchSize?: number;
   pollIntervalMs?: number;
+  /** Runs each batch exclusively with full list loads (provided by the controller). */
+  exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
 export interface Queue {
-  enqueueRemove(items: Array<{ entryId: string; videoId: string; title: string }>, label: string, undoOf?: string): Operation;
+  enqueueRemove(
+    items: Array<{ entryId: string; videoId: string; title: string; customIndex?: number | null }>,
+    label: string,
+    undoOf?: string,
+  ): Operation;
   enqueueAdd(items: Array<{ videoId: string; title: string }>, label: string, undoOf?: string): Operation;
   /** Newest first: unfinished operations plus the last finished ones. */
   operations(): Operation[];
@@ -49,6 +55,7 @@ export function createQueue(d: QueueDeps): Queue {
   const writeDelayMs = d.writeDelayMs ?? 1000;
   const batchSize = d.batchSize ?? 50;
   const pollIntervalMs = d.pollIntervalMs ?? 2000;
+  const exclusive = d.exclusive ?? (<T>(fn: () => Promise<T>) => fn());
 
   let ops: Operation[] = [];
   let running: Promise<void> | null = null;
@@ -77,7 +84,8 @@ export function createQueue(d: QueueDeps): Queue {
   function finish(op: Operation): void {
     const states = op.items.map((i) => i.state);
     const done = states.filter((s) => s === 'confirmed' || s === 'already').length;
-    if (done === op.items.length) op.status = 'done';
+    if (done === op.items.length && op.error === null) op.status = 'done';
+    // An error always leaves the op retryable, so the halted queue can be resumed.
     else if (op.error !== null || states.includes('failed')) op.status = done > 0 ? 'partial' : 'failed';
     changed();
     for (const fn of finishedListeners) fn(op);
@@ -221,8 +229,14 @@ export function createQueue(d: QueueDeps): Queue {
     }
     // Anything else might have been applied: settle by what is actually there.
     const result = await reconcile(op, batch);
-    if (result === 'stop' && op.error === null) op.error = serializeError(e);
-    return result;
+    if (name === 'RequestFailed') {
+      if (result === 'stop' && op.error === null) op.error = serializeError(e);
+      return result;
+    }
+    // A changed response format, a lost connection to the page or an unknown error:
+    // even if this batch applied, stop everything and show why.
+    op.error ??= serializeError(e);
+    return 'stop';
   }
 
   async function runOp(op: Operation): Promise<void> {
@@ -242,7 +256,7 @@ export function createQueue(d: QueueDeps): Queue {
     for (;;) {
       const batch = op.items.filter((i) => i.state === 'queued').slice(0, batchSize);
       if (batch.length === 0) break;
-      if ((await runBatch(op, batch, true)) === 'stop') break;
+      if ((await exclusive(() => runBatch(op, batch, true))) === 'stop') break;
     }
     finish(op);
   }
@@ -253,18 +267,22 @@ export function createQueue(d: QueueDeps): Queue {
   }
 
   function kick(): void {
-    if (running !== null || halted) return;
-    running = (async () => {
+    if (running !== null || halted || nextQueued() === undefined) return;
+    // eslint-disable-next-line prefer-const
+    let runner: Promise<void> | undefined;
+    runner = (async () => {
+      await Promise.resolve(); // let `running` be assigned before the body can finish
       try {
         for (let op = nextQueued(); op !== undefined && !halted; op = nextQueued()) {
           await runOp(op);
-          if (op.status !== 'done') halted = true;
+          if (op.status !== 'done' || op.error !== null) halted = true;
         }
       } finally {
-        running = null;
+        if (running === runner) running = null;
         changed();
       }
     })();
+    running = runner;
   }
 
   function enqueue(kind: Operation['kind'], items: OpItem[], label: string, undoOf?: string): Operation {
@@ -290,7 +308,13 @@ export function createQueue(d: QueueDeps): Queue {
     enqueueRemove(items, label, undoOf) {
       return enqueue(
         'remove',
-        items.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, state: 'queued' })),
+        items.map((i) => ({
+          videoId: i.videoId,
+          entryId: i.entryId,
+          title: i.title,
+          state: 'queued' as const,
+          ...(i.customIndex !== undefined ? { customIndex: i.customIndex } : {}),
+        })),
         label,
         undoOf,
       );
@@ -336,9 +360,8 @@ export function createQueue(d: QueueDeps): Queue {
           item.error ??= 'Discarded';
         }
       }
-      op.status = op.items.some((i) => i.state === 'confirmed' || i.state === 'already') ? 'partial' : 'failed';
       halted = false;
-      changed();
+      finish(op);
       kick();
     },
     continueOp(opId) {
