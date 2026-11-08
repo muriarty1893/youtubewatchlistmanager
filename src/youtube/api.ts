@@ -27,31 +27,50 @@ function errorReason(json: unknown): string | null {
   return typeof message === 'string' ? message : null;
 }
 
-export function createWatchLaterApi(t: Transport, hooks: { onRaw?: (x: RawExchange) => void } = {}): WatchLaterApi {
-  async function send(endpoint: Endpoint, body: Record<string, unknown>): Promise<unknown> {
+export interface ApiHooks {
+  /** every exchange with YouTube, before it is checked */
+  onRaw?: (x: RawExchange) => void;
+  /** exchanges that failed: non-2xx status or a response that didn't parse */
+  onFailure?: (x: RawExchange, error: unknown) => void;
+}
+
+export function createWatchLaterApi(t: Transport, hooks: ApiHooks = {}): WatchLaterApi {
+  /** Sends, maps HTTP errors, then runs `parse`; any failure is reported with its exchange. */
+  async function send<T>(endpoint: Endpoint, body: Record<string, unknown>, parse: (json: unknown) => T): Promise<T> {
     const res = await t.post(endpoint, body);
-    hooks.onRaw?.({ endpoint, body, httpStatus: res.httpStatus, json: res.json });
-    const s = res.httpStatus;
-    if (s >= 200 && s < 300) return res.json;
+    const exchange: RawExchange = { endpoint, body, httpStatus: res.httpStatus, json: res.json };
+    hooks.onRaw?.(exchange);
+    try {
+      checkHttp(res.httpStatus, res.json);
+      return parse(res.json);
+    } catch (e) {
+      hooks.onFailure?.(exchange, e);
+      throw e;
+    }
+  }
+
+  function checkHttp(s: number, json: unknown): void {
+    if (s >= 200 && s < 300) return;
     if (s === 401 || s === 403) {
       throw new WlmError('NotLoggedIn', `YouTube refused the request (HTTP ${s}). Are you still logged in?`, { status: s });
     }
     if (s === 429) throw new WlmError('RateLimited', 'YouTube is rate-limiting requests (HTTP 429).', { status: s });
     if (s === 400) {
-      const reason = errorReason(res.json);
+      const reason = errorReason(json);
       throw new WlmError('Rejected', `YouTube rejected the request${reason ? `: ${reason}` : ''}.`, { status: s, reason });
     }
     throw new WlmError('RequestFailed', `YouTube request failed (HTTP ${s}).`, { status: s });
   }
 
-  async function edit(actions: Array<Record<string, string>>): Promise<EditOutcome> {
-    const json = await send('browse/edit_playlist', { playlistId: 'WL', actions });
-    assertLoggedIn(json);
-    const outcome = parseEditResponse(json);
-    if (!outcome.ok) {
-      throw new WlmError('Rejected', `YouTube did not apply the change (${outcome.status}).`, { status: outcome.status });
-    }
-    return outcome;
+  function edit(actions: Array<Record<string, string>>): Promise<EditOutcome> {
+    return send('browse/edit_playlist', { playlistId: 'WL', actions }, (json) => {
+      assertLoggedIn(json);
+      const outcome = parseEditResponse(json);
+      if (!outcome.ok) {
+        throw new WlmError('Rejected', `YouTube did not apply the change (${outcome.status}).`, { status: outcome.status });
+      }
+      return outcome;
+    });
   }
 
   const noop = (): EditOutcome => ({ ok: true, status: 'NOOP', addedSetVideoIds: {} });
@@ -62,7 +81,7 @@ export function createWatchLaterApi(t: Transport, hooks: { onRaw?: (x: RawExchan
         continuation !== null
           ? { continuation }
           : { browseId: 'VLWL', ...(showUnavailableParams ? { params: showUnavailableParams } : {}) };
-      return parseBrowsePage(await send('browse', body), startPosition);
+      return send('browse', body, (json) => parseBrowsePage(json, startPosition));
     },
     async addVideos(videoIds) {
       if (videoIds.length === 0) return noop();

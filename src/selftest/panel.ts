@@ -2,6 +2,7 @@
 // No innerHTML anywhere: YouTube enforces Trusted Types.
 
 import { createWatchLaterApi, type RawExchange } from '../youtube/api';
+import { serializeError, type SerializedWlmError } from '../youtube/errors';
 import type { Transport } from '../youtube/transport';
 import { runSelfTest, type SelfTestReport } from './run';
 
@@ -40,6 +41,8 @@ interface RawCapture {
   firstPageWithParams: RawExchange | null;
   continuation: RawExchange | null;
   edits: RawExchange[];
+  /** exchanges that failed (HTTP error or unparseable), first 5 */
+  failed: Array<{ exchange: RawExchange; error: SerializedWlmError }>;
 }
 
 export function mountSelfTestPanel(root: HTMLElement, deps: { transport: Transport }): void {
@@ -103,13 +106,16 @@ export function mountSelfTestPanel(root: HTMLElement, deps: { transport: Transpo
     summary.classList.remove('bad');
     window.addEventListener('beforeunload', warnOnLeave);
 
-    const raw: RawCapture = { firstPage: null, firstPageWithParams: null, continuation: null, edits: [] };
+    const raw: RawCapture = { firstPage: null, firstPageWithParams: null, continuation: null, edits: [], failed: [] };
     const api = createWatchLaterApi(deps.transport, {
       onRaw: (x) => {
         if (x.endpoint === 'browse/edit_playlist') raw.edits.push(x);
         else if ('continuation' in x.body) raw.continuation ??= x;
         else if ('params' in x.body) raw.firstPageWithParams ??= x;
         else raw.firstPage ??= x;
+      },
+      onFailure: (exchange, error) => {
+        if (raw.failed.length < 5) raw.failed.push({ exchange, error: serializeError(error) });
       },
     });
 
@@ -119,11 +125,15 @@ export function mountSelfTestPanel(root: HTMLElement, deps: { transport: Transpo
           result = { report, raw };
           const failed = report.steps.filter((s) => s.status === 'fail').length;
           const passed = report.steps.filter((s) => s.status === 'pass').length;
-          summary.textContent =
-            report.leftovers.length > 0
-              ? `Finished with problems. These test videos are still in your Watch Later, please remove them by hand: ${report.leftovers.join(', ')}`
-              : `Finished: ${passed} passed, ${failed} failed. Download the report and send it over.`;
-          if (failed > 0 || report.leftovers.length > 0) summary.classList.add('bad');
+          const parts = [`Finished: ${passed} passed, ${failed} failed. Download the report and send it over.`];
+          if (report.leftovers.length > 0) {
+            parts.push(`These test videos are still in your Watch Later, please remove them by hand: ${report.leftovers.join(', ')}.`);
+          }
+          if (report.unconfirmed.length > 0) {
+            parts.push(`These test videos might still be in your Watch Later, please check: ${report.unconfirmed.join(', ')}.`);
+          }
+          summary.textContent = parts.join(' ');
+          if (failed > 0 || report.leftovers.length > 0 || report.unconfirmed.length > 0) summary.classList.add('bad');
         },
         (e: unknown) => {
           summary.textContent = `The test stopped unexpectedly: ${e instanceof Error ? e.message : String(e)}`;

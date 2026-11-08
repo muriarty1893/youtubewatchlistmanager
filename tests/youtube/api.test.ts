@@ -95,3 +95,15 @@ test('onRaw sees every exchange', async () => {
   ]);
   expect(seen[1]?.body).toEqual({ playlistId: 'WL', actions: [{ action: 'ACTION_ADD_VIDEO', addedVideoId: 'v' }] });
 });
+
+test('onFailure gets the exchanges that failed (HTTP or parse)', async () => {
+  const { transport } = fakeTransport([{ httpStatus: 429, json: { e: 1 } }, ok({ not: 'a page' })]);
+  const failed: Array<[number, string]> = [];
+  const api = createWatchLaterApi(transport, { onFailure: (x, e) => failed.push([x.httpStatus, (e as Error).name]) });
+  await api.loadPage({ continuation: null, startPosition: 0 }).catch(() => {});
+  await api.loadPage({ continuation: 'T', startPosition: 0 }).catch(() => {});
+  expect(failed).toEqual([
+    [429, 'RateLimited'],
+    [200, 'YouTubeFormatChanged'],
+  ]);
+});

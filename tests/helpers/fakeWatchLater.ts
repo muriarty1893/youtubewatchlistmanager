@@ -3,16 +3,31 @@ import { WlmError } from '../../src/youtube/errors';
 import type { EditOutcome, Entry, ParsedPage } from '../../src/youtube/types';
 
 type Method = 'loadPage' | 'addVideos' | 'removeEntries';
+type Item = { entryId: string; videoId: string };
 
 export interface FakeOptions {
   pageSize?: number;
   addLandsAt?: 'top' | 'bottom';
+  /** where a second entry of an already-present video lands (default: addLandsAt) */
+  duplicateLandsAt?: 'top' | 'bottom';
   /** adding a video that's already present creates a second entry */
   duplicates?: boolean;
   /** fail the Nth (1-based) call of a method */
   failOn?: Array<{ method: Method; call: number; error?: WlmError }>;
   /** every call of these methods fails */
   alwaysFail?: Method[];
+  /** videoIds that are counted in the total but never listed by reads (e.g. hidden unavailable videos) */
+  hidden?: string[];
+  /** the first page carries "<n> unavailable videos are hidden" for the hidden entries */
+  hiddenNotice?: boolean;
+  /** after each write, this many full reads still see the pre-write state (Infinity: never catch up) */
+  lagReads?: number;
+  /** add responses include the new setVideoId (default true) */
+  addReturnsSetVideoId?: boolean;
+  /** add responses report this id instead of the real one */
+  bogusAddResult?: string;
+  /** the first page always reports this total */
+  frozenCount?: number;
 }
 
 /** In-memory Watch Later with YouTube-like paging, for testing code that edits the real list. */
@@ -20,7 +35,10 @@ export class FakeWatchLater implements WatchLaterApi {
   readonly removeCalls: string[][] = [];
   readonly addCalls: string[][] = [];
   readonly calls: Record<Method, number> = { loadPage: 0, addVideos: 0, removeEntries: 0 };
-  private list: Array<{ entryId: string; videoId: string }>;
+  private list: Item[];
+  private snapshot: Item[] = [];
+  private staleLeft = 0;
+  private currentStale = false;
   private nextSet = 1;
 
   constructor(videoIds: string[], private readonly o: FakeOptions = {}) {
@@ -31,21 +49,9 @@ export class FakeWatchLater implements WatchLaterApi {
     return this.calls.loadPage + this.calls.addVideos + this.calls.removeEntries;
   }
 
+  /** The true current state, hidden entries included. */
   entries(): Entry[] {
-    return this.list.map((x, position) => ({
-      entryId: x.entryId,
-      videoId: x.videoId,
-      position,
-      title: `Title ${x.videoId}`,
-      channelName: 'Chan',
-      channelId: 'UC',
-      durationSec: 60,
-      publishedText: '1 year ago',
-      progressPct: null,
-      thumbnailUrl: null,
-      isShort: false,
-      available: true,
-    }));
+    return this.list.map((x, position) => toEntry(x, position));
   }
 
   private maybeFail(method: Method): void {
@@ -55,32 +61,50 @@ export class FakeWatchLater implements WatchLaterApi {
     if (rule) throw rule.error ?? new WlmError('RequestFailed', `fake: ${method} call ${rule.call} fails`, { status: 500 });
   }
 
+  private beforeWrite(): void {
+    const lag = this.o.lagReads ?? 0;
+    if (lag === 0) return;
+    if (this.staleLeft === 0) this.snapshot = this.list.map((x) => ({ ...x }));
+    this.staleLeft = lag;
+  }
+
   async loadPage(o: { continuation: string | null; startPosition: number }): Promise<ParsedPage> {
     this.maybeFail('loadPage');
+    if (o.continuation === null) {
+      this.currentStale = this.staleLeft > 0;
+      if (this.currentStale && this.staleLeft !== Infinity) this.staleLeft--;
+    }
+    const state = this.currentStale ? this.snapshot : this.list;
+    const hidden = new Set(this.o.hidden ?? []);
+    const visible = state.filter((x) => !hidden.has(x.videoId));
     const size = this.o.pageSize ?? 100;
     const offset = o.continuation === null ? 0 : Number(o.continuation.replace('page:', ''));
-    const all = this.entries();
-    const slice = all.slice(offset, offset + size).map((e, i) => ({ ...e, position: o.startPosition + i }));
-    const next = offset + size < all.length ? `page:${offset + size}` : null;
+    const slice = visible.slice(offset, offset + size).map((x, i) => toEntry(x, o.startPosition + i));
+    const hiddenCount = state.length - visible.length;
+    const first = o.continuation === null;
     return {
       entries: slice,
-      continuation: next,
-      totalCount: o.continuation === null ? all.length : null,
+      continuation: offset + size < visible.length ? `page:${offset + size}` : null,
+      totalCount: first ? (this.o.frozenCount ?? state.length) : null,
       showUnavailableParams: null,
-      hiddenUnavailableNotice: null,
+      hiddenUnavailableNotice:
+        first && this.o.hiddenNotice && hiddenCount > 0 ? `${hiddenCount} unavailable videos are hidden` : null,
     };
   }
 
   async addVideos(videoIds: string[]): Promise<EditOutcome> {
     this.maybeFail('addVideos');
     this.addCalls.push([...videoIds]);
+    this.beforeWrite();
     const added: Record<string, string> = {};
     for (const videoId of videoIds) {
-      if (!this.o.duplicates && this.list.some((x) => x.videoId === videoId)) continue;
+      const present = this.list.some((x) => x.videoId === videoId);
+      if (present && !this.o.duplicates) continue;
       const entry = { entryId: `fake-set-${this.nextSet++}`, videoId };
-      if ((this.o.addLandsAt ?? 'top') === 'top') this.list.unshift(entry);
+      const landsAt = present ? (this.o.duplicateLandsAt ?? this.o.addLandsAt ?? 'top') : (this.o.addLandsAt ?? 'top');
+      if (landsAt === 'top') this.list.unshift(entry);
       else this.list.push(entry);
-      added[videoId] = entry.entryId;
+      if (this.o.addReturnsSetVideoId !== false) added[videoId] = this.o.bogusAddResult ?? entry.entryId;
     }
     return { ok: true, status: 'STATUS_SUCCEEDED', addedSetVideoIds: added };
   }
@@ -88,7 +112,25 @@ export class FakeWatchLater implements WatchLaterApi {
   async removeEntries(entryIds: string[]): Promise<EditOutcome> {
     this.maybeFail('removeEntries');
     this.removeCalls.push([...entryIds]);
+    this.beforeWrite();
     this.list = this.list.filter((x) => !entryIds.includes(x.entryId));
     return { ok: true, status: 'STATUS_SUCCEEDED', addedSetVideoIds: {} };
   }
+}
+
+function toEntry(x: Item, position: number): Entry {
+  return {
+    entryId: x.entryId,
+    videoId: x.videoId,
+    position,
+    title: `Title ${x.videoId}`,
+    channelName: 'Chan',
+    channelId: 'UC',
+    durationSec: 60,
+    publishedText: '1 year ago',
+    progressPct: null,
+    thumbnailUrl: null,
+    isShort: false,
+    available: true,
+  };
 }

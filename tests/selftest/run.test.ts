@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { runSelfTest, type SelfTestReport } from '../../src/selftest/run';
+import { WlmError } from '../../src/youtube/errors';
 import type { SessionStatus } from '../../src/youtube/transport';
 import { FakeWatchLater, type FakeOptions } from '../helpers/fakeWatchLater';
 
@@ -75,6 +76,13 @@ describe('runSelfTest', () => {
       { failOn: [{ method: 'removeEntries', call: 1 }] },
       { failOn: [{ method: 'loadPage', call: 4 }] },
       { alwaysFail: ['removeEntries'] },
+      { hidden: ['v9'], hiddenNotice: true },
+      { lagReads: 2 },
+      { lagReads: Infinity },
+      { lagReads: Infinity, addReturnsSetVideoId: false },
+      { bogusAddResult: 'orig-0' },
+      { frozenCount: 10 },
+      { duplicates: true, duplicateLandsAt: 'bottom', pageSize: 3 },
     ];
     for (const s of scenarios) {
       const { fake } = await run(s);
@@ -94,7 +102,8 @@ describe('runSelfTest', () => {
   });
 
   test('failure mid-way still cleans up', async () => {
-    const { fake, report } = await run({ failOn: [{ method: 'addVideos', call: 2 }] });
+    const rejected = new WlmError('Rejected', 'no', { status: 400 });
+    const { fake, report } = await run({ failOn: [{ method: 'addVideos', call: 2, error: rejected }] });
     expect(statuses(report)).toMatchObject({
       'add-one': 'pass',
       'remove-one': 'pass',
@@ -105,6 +114,15 @@ describe('runSelfTest', () => {
     });
     expect(videoOrder(fake)).toEqual(INITIAL);
     expect(report.leftovers).toEqual([]);
+  });
+
+  test('server error on add → those videos are reported as unconfirmed', async () => {
+    const { fake, report } = await run({ failOn: [{ method: 'addVideos', call: 2 }] }); // RequestFailed 500
+    expect(statuses(report)['add-batch']).toBe('fail');
+    expect(statuses(report).cleanup).toBe('fail');
+    expect(report.unconfirmed).toEqual(['9bZkp7q19f0', 'kJQP7kiw5Fk']);
+    expect(report.leftovers).toEqual([]);
+    expect(videoOrder(fake)).toEqual(INITIAL);
   });
 
   test('cleanup failure reports leftovers', async () => {
@@ -141,3 +159,85 @@ describe('runSelfTest', () => {
     expect(fake.addCalls).toEqual([]);
   });
 });
+
+describe('review findings', () => {
+  // C1: a user's own copy of a test video that the load missed must never be touched.
+  test('list that did not fully load → no writes at all', async () => {
+    const withMissedTestVideo = [...INITIAL, 'jNQXAC9IVRw'];
+    const { fake, report } = await run({ hidden: ['jNQXAC9IVRw'] }, withMissedTestVideo);
+    expect(statuses(report)).toMatchObject({
+      'load-all': 'info',
+      'pick-test-videos': 'skip',
+      'add-one': 'skip',
+      'remove-batch': 'skip',
+    });
+    expect(report.findings.listFullyLoaded).toBe(false);
+    expect(fake.addCalls).toEqual([]);
+    expect(fake.removeCalls).toEqual([]);
+  });
+
+  test('gap explained by the hidden-unavailable notice → writes allowed, nothing of yours removed', async () => {
+    const { fake, report } = await run({ hidden: ['v9'], hiddenNotice: true });
+    expect(report.findings.listFullyLoaded).toBe(true);
+    expect(statuses(report)['remove-batch']).toBe('pass');
+    expect(removedOnlyTestEntries(fake)).toBe(true);
+    expect(videoOrder(fake)).toEqual(INITIAL);
+  });
+
+  test('add response naming an existing entry is never used for removal', async () => {
+    const { fake, report } = await run({ bogusAddResult: 'orig-0' });
+    expect(fake.removeCalls.flat()).not.toContain('orig-0');
+    expect(report.findings.addReturnedExistingEntry).toBe(true);
+    expect(videoOrder(fake)).toEqual(INITIAL);
+  });
+
+  // C2: reads never show our adds. Cleanup must remove by the ids YouTube returned and
+  // must not claim success for anything it can't confirm.
+  test('reads that never catch up: cleanup removes by returned id', async () => {
+    const { fake, report } = await run({ lagReads: Infinity });
+    expect(statuses(report)['add-one']).toBe('fail');
+    expect(videoOrder(fake)).toEqual(INITIAL);
+    expect(report.leftovers).toEqual([]);
+    expect(report.unconfirmed).toEqual([]);
+    expect(statuses(report).cleanup).toBe('pass');
+  });
+
+  test('reads never catch up and no id returned → reported as unconfirmed, not pass', async () => {
+    const { fake, report } = await run({ lagReads: Infinity, addReturnsSetVideoId: false });
+    expect(statuses(report).cleanup).toBe('fail');
+    expect(report.unconfirmed).toEqual(['jNQXAC9IVRw']);
+    expect(videoOrder(fake)).toContain('jNQXAC9IVRw'); // the truth: it is still there
+  });
+
+  // I1: short read lag must not cut the run short.
+  test('reads lagging two reads behind: every step still passes', async () => {
+    const { fake, report } = await run({ lagReads: 2 });
+    expect(statuses(report)).toMatchObject({
+      'add-one': 'pass',
+      'remove-one': 'pass',
+      'add-batch': 'pass',
+      'remove-batch': 'pass',
+      cleanup: 'pass',
+    });
+    expect(report.findings.countImmediate).toBe(false);
+    expect(videoOrder(fake)).toEqual(INITIAL);
+  });
+
+  test('frozen count never produces a pass', async () => {
+    const { fake, report } = await run({ frozenCount: 10 });
+    expect(statuses(report)['add-one']).toBe('fail');
+    expect(report.steps.filter((s) => WRITE_STEP_NAMES.includes(s.name) && s.status === 'pass')).toEqual([]);
+    expect(videoOrder(fake)).toEqual(INITIAL);
+  });
+
+  // M3 (re-graded): a duplicate landing off the first page must still be seen.
+  test('duplicate landing far from the original is detected', async () => {
+    const { fake, report } = await run({ duplicates: true, duplicateLandsAt: 'bottom', pageSize: 3 });
+    expect(report.findings.addDuplicate).toBe('creates-duplicate');
+    expect(statuses(report)['remove-batch']).toBe('pass');
+    expect(fake.removeCalls.at(-1)).toHaveLength(4);
+    expect(videoOrder(fake)).toEqual(INITIAL);
+  });
+});
+
+const WRITE_STEP_NAMES = ['add-one', 'remove-one', 'add-batch', 'remove-batch'];

@@ -42,7 +42,10 @@ What the test does:
   one at a time and in a batch
 - removes any test video it added, even if a step fails
 
-It never removes anything else; a guard in the code refuses to.
+It only ever removes entries it added during the run: anything that was in your list
+before the first change is off-limits to it. If your list doesn't fully load, it skips
+the add/remove part entirely and changes nothing. If it can't confirm a test video is
+gone at the end, it tells you which one to check instead of reporting success.
 
 The report contains part of your list and stays on your computer.
 
