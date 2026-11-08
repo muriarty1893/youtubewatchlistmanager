@@ -91,6 +91,16 @@ describe('entries', () => {
 });
 
 describe('continuation', () => {
+  test('continuation page that also carries a contents stub is parsed as a continuation', () => {
+    const p = parseBrowsePage(
+      contPage({ items: [pvr({ videoId: 'a', title: 'a' })], token: 'NEXT', contentsStub: true }),
+      100,
+    );
+    expect(p.entries.map((e) => [e.videoId, e.position])).toEqual([['a', 100]]);
+    expect(p.continuation).toBe('NEXT');
+    expect(p.totalCount).toBeNull();
+  });
+
   test('continuation token: direct and wrapped', () => {
     const items = [pvr({ videoId: 'a', title: 'a' })];
     expect(parseBrowsePage(contPage({ items, token: 'TOKEN' }), 0).continuation).toBe('TOKEN');
@@ -160,6 +170,27 @@ describe('unavailable videos', () => {
     );
     expect(p.showUnavailableParams).toBe('wgYCCAA%3D');
     expect(p.hiddenUnavailableNotice).toBe('12 unavailable videos are hidden');
+  });
+
+  test('filter chips browsing VLWL with params are not mistaken for "show unavailable"', () => {
+    const p = parseBrowsePage(
+      firstPage({
+        items: [pvr({ videoId: 'a', title: 'a' })],
+        countText: ['1 video'],
+        filterChipParams: ['wgYCEAE%3D', 'wgYCGAE%3D'],
+        unavailableParams: 'wgYCCAA%3D',
+      }),
+      0,
+    );
+    expect(p.showUnavailableParams).toBe('wgYCCAA%3D');
+  });
+
+  test('filter chips alone give no unavailable params', () => {
+    const p = parseBrowsePage(
+      firstPage({ items: [pvr({ videoId: 'a', title: 'a' })], countText: ['1 video'], filterChipParams: ['wgYCEAE%3D'] }),
+      0,
+    );
+    expect(p.showUnavailableParams).toBeNull();
   });
 
   test('absent params and notice are null', () => {

@@ -74,6 +74,8 @@ export interface FirstPageOpts {
   loggedOut?: boolean;
   /** replace the playlist list with a message (e.g. a sign-in prompt) */
   omitList?: boolean;
+  /** filter chips above the list whose endpoints also browse VLWL with params */
+  filterChipParams?: string[];
 }
 
 export function firstPage(o: FirstPageOpts): Obj {
@@ -90,7 +92,31 @@ export function firstPage(o: FirstPageOpts): Obj {
           {
             tabRenderer: {
               selected: true,
-              content: { sectionListRenderer: { contents: [{ itemSectionRenderer: { contents: sectionContents } }] } },
+              content: {
+                sectionListRenderer: {
+                  contents: [
+                    {
+                      itemSectionRenderer: {
+                        ...(o.filterChipParams
+                          ? {
+                              header: {
+                                chipBarViewModel: {
+                                  chips: o.filterChipParams.map((params, i) => ({
+                                    chipViewModel: {
+                                      text: `Chip ${i}`,
+                                      tapCommand: { innertubeCommand: { browseEndpoint: { browseId: 'VLWL', params } } },
+                                    },
+                                  })),
+                                },
+                              },
+                            }
+                          : {}),
+                        contents: sectionContents,
+                      },
+                    },
+                  ],
+                },
+              },
             },
           },
         ],
@@ -147,11 +173,15 @@ export function firstPage(o: FirstPageOpts): Obj {
   return json;
 }
 
-export function contPage(o: { items: Obj[]; token?: string; wrapped?: boolean }): Obj {
+export function contPage(o: { items: Obj[]; token?: string; wrapped?: boolean; contentsStub?: boolean }): Obj {
   const list = [...o.items];
   if (o.token) list.push(continuationItem(o.token, o.wrapped));
   return {
     responseContext: { mainAppWebResponseContext: { loggedOut: false } },
+    // Real continuation responses also carry a stub of the page's contents.
+    ...(o.contentsStub
+      ? { contents: { twoColumnBrowseResultsRenderer: { tabs: [{ tabRenderer: { selected: true, trackingParams: 'x' } }] } } }
+      : {}),
     onResponseReceivedActions: [
       { clickTrackingParams: 'x', appendContinuationItemsAction: { continuationItems: list, targetId: 'pl-video-list' } },
     ],

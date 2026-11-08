@@ -67,11 +67,17 @@ const FIRST_PAGE_SECTIONS = [
 
 export function parseBrowsePage(json: unknown, startPosition: number): ParsedPage {
   assertLoggedIn(json);
+  // Continuation responses also carry a stub of the page's `contents`, so check for the
+  // appended items first.
+  if (
+    isObj(json) &&
+    Array.isArray(json.onResponseReceivedActions) &&
+    json.onResponseReceivedActions.some((a) => Array.isArray(at(a, ['appendContinuationItemsAction', 'continuationItems'])))
+  ) {
+    return parseContinuationPage(json, startPosition);
+  }
   if (isObj(json) && isObj(at(json, ['contents', 'twoColumnBrowseResultsRenderer']))) {
     return parseFirstPage(json, startPosition);
-  }
-  if (isObj(json) && Array.isArray(json.onResponseReceivedActions)) {
-    return parseContinuationPage(json, startPosition);
   }
   throw formatChanged('root', 'neither a playlist page nor a continuation');
 }
@@ -221,11 +227,18 @@ function findTotalCount(json: Obj): number {
   throw formatChanged('totalCount', 'no video count found on the first page');
 }
 
+/**
+ * The "show unavailable videos" option is a menu item (in the header's and the sidebar's
+ * menus) that re-browses VLWL with params. Filter chips above the list also browse VLWL
+ * with params, so only menu items count.
+ */
 function findShowUnavailableParams(json: Obj): string | null {
-  const hit = deepFind(json, (o) =>
-    isObj(o.browseEndpoint) && o.browseEndpoint.browseId === 'VLWL' && typeof o.browseEndpoint.params === 'string',
-  );
-  return hit ? ((hit.browseEndpoint as Obj).params as string) : null;
+  const endpointOf = (o: Obj) => at(o, ['menuNavigationItemRenderer', 'navigationEndpoint', 'browseEndpoint']);
+  const hit = deepFind(json, (o) => {
+    const be = endpointOf(o);
+    return isObj(be) && be.browseId === 'VLWL' && typeof be.params === 'string';
+  });
+  return hit ? ((endpointOf(hit) as Obj).params as string) : null;
 }
 
 function findHiddenNotice(json: Obj): string | null {
