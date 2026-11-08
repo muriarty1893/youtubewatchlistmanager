@@ -3,8 +3,51 @@
 A Brave extension that gives you a faster, more usable interface for your **real**
 YouTube Watch Later list, using the YouTube login you already have in Brave.
 
-> **Status:** foundation + connection test. The full manager UI (bulk removal,
-> filters, triage mode, drag-and-drop adding, local sorting) comes next.
+Click the toolbar icon: your Watch Later opens with the manager on top.
+
+## What it does
+
+- **See everything.** All of your Watch Later (up to 5,000), including private and deleted
+  videos YouTube normally hides. The first load takes about a minute for ~4,600 videos;
+  after that it opens instantly from a local copy and checks for changes in the background.
+- **Find videos.** Search titles and channels (Turkish-aware), filter by channel, length,
+  "oldest N", or "unavailable only", and sort by YouTube order, your own order, title,
+  channel, duration or published date. Sorting never changes YouTube.
+- **Remove in bulk.** Select with checkboxes, Shift-click ranges, drag across rows, or
+  **Select all N matching**. Removing more than one video asks first, and a backup of your
+  whole list is saved before every removal. Rows stay greyed out ("removing…") until
+  YouTube has confirmed each one.
+- **Triage.** Go through the current filtered list one video at a time and decide.
+- **Add.** Drag YouTube links from another tab onto the manager, or paste them (Ctrl+V).
+- **Your own order.** Pick "Custom order" and drag rows by their handle, or use
+  **Move to top / bottom**. Stored only in the extension.
+- **Undo.** The last 20 changes can be undone from the Activity panel (Ctrl+Z undoes the latest).
+- **Activity panel.** Progress of every change, errors with Retry/Discard, undo history,
+  backups (export as JSON), and the connection test.
+
+### Keyboard
+
+| Key | Action |
+|---|---|
+| `j` / `k` | move down / up |
+| `x` | select / unselect the focused row |
+| `Shift+j` / `Shift+k` | extend the selection |
+| `Ctrl+A` | select all matching |
+| `Delete` | remove selected |
+| `Esc` | clear selection |
+| `/` | search |
+| `Ctrl+Z` | undo |
+
+Triage: `D` / `Backspace` remove · `K` / `Space` keep · `←` back · `O` open · `Esc` exit.
+
+### How changes are confirmed
+
+Every change goes through one queue, one request at a time, in groups of up to 50. A group
+counts as done only when YouTube says OK **and** your list's video count moved by exactly the
+expected amount. If anything is off (a timeout, a mismatch, a server error), the manager
+reloads your list and checks each video. If you're logged out or YouTube changes its format,
+everything stops and the Activity panel says why. If you close the tab mid-removal, it offers
+to continue next time.
 
 ## Build
 
@@ -27,12 +70,12 @@ After rebuilding, click the reload icon on the extension's card.
 
 ## Run the connection test
 
+If something stops working after a YouTube update, open **Activity → Run connection test**:
+
 1. Make sure you're logged in to YouTube in Brave.
-2. Click the extension's toolbar icon. It opens your Watch Later page with the test
-   panel on top.
-3. Click **Run test** and keep the tab open until it finishes (a few minutes for a
+2. Click **Run test** and keep the tab open until it finishes (a few minutes for a
    large list).
-4. Click **Download report**.
+3. Click **Download report**.
 
 What the test does:
 
