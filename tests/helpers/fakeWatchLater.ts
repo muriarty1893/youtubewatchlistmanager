@@ -28,6 +28,8 @@ export interface FakeOptions {
   bogusAddResult?: string;
   /** the first page always reports this total */
   frozenCount?: number;
+  /** first pages offer these "show unavailable" params; reads with them include `hidden` entries */
+  unavailableParams?: string;
 }
 
 /** In-memory Watch Later with YouTube-like paging, for testing code that edits the real list. */
@@ -68,25 +70,39 @@ export class FakeWatchLater implements WatchLaterApi {
     this.staleLeft = lag;
   }
 
-  async loadPage(o: { continuation: string | null; startPosition: number }): Promise<ParsedPage> {
+  /** Simulates a video added from another device (lands at the top, like YouTube). */
+  addElsewhere(videoId: string): void {
+    this.list.unshift({ entryId: `elsewhere-${this.nextSet++}`, videoId });
+  }
+
+  /** Simulates a removal made from another device. */
+  removeElsewhere(videoId: string): void {
+    this.list = this.list.filter((x) => x.videoId !== videoId);
+  }
+
+  async loadPage(o: { continuation: string | null; startPosition: number; showUnavailableParams?: string | null }): Promise<ParsedPage> {
     this.maybeFail('loadPage');
-    if (o.continuation === null) {
+    const first = o.continuation === null;
+    if (first) {
       this.currentStale = this.staleLeft > 0;
       if (this.currentStale && this.staleLeft !== Infinity) this.staleLeft--;
     }
+    const [offsetText, mode] = first ? ['0', o.showUnavailableParams ? 'all' : 'visible'] : o.continuation!.replace('page:', '').split(':');
+    const includeHidden = mode === 'all' && this.o.unavailableParams !== undefined;
     const state = this.currentStale ? this.snapshot : this.list;
     const hidden = new Set(this.o.hidden ?? []);
-    const visible = state.filter((x) => !hidden.has(x.videoId));
+    const visible = includeHidden ? state : state.filter((x) => !hidden.has(x.videoId));
     const size = this.o.pageSize ?? 100;
-    const offset = o.continuation === null ? 0 : Number(o.continuation.replace('page:', ''));
-    const slice = visible.slice(offset, offset + size).map((x, i) => toEntry(x, o.startPosition + i));
-    const hiddenCount = state.length - visible.length;
-    const first = o.continuation === null;
+    const offset = Number(offsetText);
+    const slice = visible
+      .slice(offset, offset + size)
+      .map((x, i) => ({ ...toEntry(x, o.startPosition + i), available: !hidden.has(x.videoId) }));
+    const hiddenCount = state.length - state.filter((x) => !hidden.has(x.videoId)).length;
     return {
       entries: slice,
-      continuation: offset + size < visible.length ? `page:${offset + size}` : null,
+      continuation: offset + size < visible.length ? `page:${offset + size}:${mode}` : null,
       totalCount: first ? (this.o.frozenCount ?? state.length) : null,
-      showUnavailableParams: null,
+      showUnavailableParams: first ? (this.o.unavailableParams ?? null) : null,
       hiddenUnavailableNotice:
         first && this.o.hiddenNotice && hiddenCount > 0 ? `${hiddenCount} unavailable videos are hidden` : null,
     };
