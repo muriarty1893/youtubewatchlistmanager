@@ -94,7 +94,7 @@ export class FakeWatchLater implements WatchLaterApi {
   }
 
   async loadPage(o: { continuation: string | null; startPosition: number; showUnavailableParams?: string | null }): Promise<ParsedPage> {
-    this.log.push('load');
+    this.log.push(o.continuation === null ? 'load:first' : 'load:cont');
     this.maybeFail('loadPage');
     const first = o.continuation === null;
     if (first) {
