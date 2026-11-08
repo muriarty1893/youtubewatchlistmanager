@@ -1,19 +1,22 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import type { AppState, Controller } from '../app/controller';
+import type { Selection } from '../view/selection';
 import type { Entry } from '../youtube/types';
 import { Row } from './Row';
 
 export const ROW_HEIGHT = 72;
+const EDGE_PX = 40;
 
 export interface VideoListProps {
   controller: Controller;
   state: AppState;
   entries: Entry[];
+  focusedId: string | null;
   initialRect?: { width: number; height: number } | undefined;
 }
 
-export function VideoList({ controller, state, entries, initialRect }: VideoListProps) {
+export function VideoList({ controller, state, entries, focusedId, initialRect }: VideoListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
     count: entries.length,
@@ -31,12 +34,58 @@ export function VideoList({ controller, state, entries, initialRect }: VideoList
         }
       : {}),
   });
+
+  useEffect(() => {
+    if (focusedId === null) return;
+    const index = entries.findIndex((e) => e.entryId === focusedId);
+    if (index >= 0) virtualizer.scrollToIndex(index, { align: 'auto' });
+  }, [focusedId, entries, virtualizer]);
+
+  // Drag across rows (starting on a row's empty space) to select a range.
+  const drag = useRef<{ base: Selection; fromId: string; fromIndex: number; moved: boolean } | null>(null);
+  const indexAt = (clientY: number) => {
+    const el = parentRef.current!;
+    const y = clientY - el.getBoundingClientRect().top + el.scrollTop;
+    return Math.min(Math.max(Math.floor(y / ROW_HEIGHT), 0), entries.length - 1);
+  };
+
   const onCheck = (entryId: string, shiftKey: boolean) => {
     if (shiftKey) controller.selectRange(entryId);
     else controller.toggle(entryId);
   };
+
   return (
-    <div className="list" ref={parentRef}>
+    <div
+      className="list"
+      ref={parentRef}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        const t = e.target as HTMLElement;
+        if (t.closest('input, a, button, [data-handle]')) return;
+        const row = t.closest<HTMLElement>('.row');
+        const fromId = row?.dataset.entryId;
+        if (!fromId) return;
+        drag.current = { base: state.selection, fromId, fromIndex: entries.findIndex((x) => x.entryId === fromId), moved: false };
+        parentRef.current?.setPointerCapture?.(e.pointerId);
+      }}
+      onPointerMove={(e) => {
+        const d = drag.current;
+        if (d === null || entries.length === 0) return;
+        const index = indexAt(e.clientY);
+        if (index !== d.fromIndex || d.moved) {
+          d.moved = true;
+          controller.dragSelect(d.base, d.fromId, entries[index]!.entryId);
+        }
+        const el = parentRef.current!;
+        const rect = el.getBoundingClientRect();
+        if (e.clientY < rect.top + EDGE_PX) el.scrollTop -= 16;
+        else if (e.clientY > rect.bottom - EDGE_PX) el.scrollTop += 16;
+      }}
+      onPointerUp={(e) => {
+        drag.current = null;
+        parentRef.current?.releasePointerCapture?.(e.pointerId);
+      }}
+    >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map((item) => {
           const e = entries[item.index]!;
@@ -48,7 +97,7 @@ export function VideoList({ controller, state, entries, initialRect }: VideoList
               selected={state.selection.ids.has(e.entryId)}
               pending={state.pendingRemoval.has(e.entryId)}
               isNew={state.newIds.has(e.videoId)}
-              focused={false}
+              focused={e.entryId === focusedId}
               draggable={false}
               dropBefore={false}
               onCheck={onCheck}
