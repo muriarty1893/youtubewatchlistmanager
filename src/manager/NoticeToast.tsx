@@ -14,6 +14,8 @@ export function NoticeToast({ controller, state, onUndo }: { controller: Control
   if (notice === null) return null;
   return (
     <Toast
+      // a new change restarts the timer even when its message reads the same
+      key={`${noticeOpId ?? ''}|${notice}`}
       data-notice
       text={notice}
       tone={PROBLEM.test(notice) ? 'red' : 'teal'}

@@ -11,7 +11,15 @@ const BATCH = 10;
 
 function Action({ children, kbd, onClick, ...props }: ButtonProps & { children: ReactNode; kbd: string; onClick: () => void }) {
   return (
-    <Button size="md" justify="space-between" rightSection={<Kbd size="xs">{kbd}</Kbd>} onClick={onClick} {...props}>
+    <Button
+      size="md"
+      justify="space-between"
+      rightSection={<Kbd size="xs">{kbd}</Kbd>}
+      onClick={onClick}
+      // a click leaves the focus on the triage layer, so held keys can't repeat the button
+      onMouseDown={(e) => e.preventDefault()}
+      {...props}
+    >
       {children}
     </Button>
   );
@@ -72,6 +80,11 @@ export function TriageView({ controller, entries, total, onExit }: { controller:
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     e.stopPropagation();
     if (e.key === 'Escape') return exit();
+    // Enter or Space on a focused button presses that button (once: a held key must not repeat it)
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('button')) {
+      if (e.repeat) e.preventDefault();
+      return;
+    }
     if (current === undefined) return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     switch (key) {

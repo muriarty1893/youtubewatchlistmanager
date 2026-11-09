@@ -175,7 +175,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
           )}
         </main>
       </div>
-      <div className={toastClasses.stack}>
+      <div className={toastClasses.stack} data-toasts data-raised={selectedIds.length > 0 && triage === null}>
         <NoticeToast controller={controller} state={state} onUndo={requestUndo} />
         {addResult && <Toast data-add-result text={addResult.text} tone={addResult.problem ? 'red' : 'teal'} onClose={closeAddResult} />}
       </div>

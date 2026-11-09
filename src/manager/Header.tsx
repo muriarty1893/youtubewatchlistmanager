@@ -69,7 +69,7 @@ export function Header({ controller, state, onActivity, searchRef }: HeaderProps
         w={420}
       />
       <div className={classes.spacer} />
-      <CapacityMeter total={state.list?.totalCount ?? 0} />
+      {state.list !== null ? <CapacityMeter total={state.list.totalCount} /> : <div className={classes.meter} />}
       <SyncStatus controller={controller} state={state} />
       <Button
         variant="default"

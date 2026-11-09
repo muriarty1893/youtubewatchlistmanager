@@ -47,7 +47,7 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
           {e.title}
         </Anchor>
         <div className={classes.meta} title={e.channelName ?? undefined} data-meta>
-          <span>{e.channelName ?? '—'}</span>
+          <span className={classes.channel}>{e.channelName ?? '—'}</span>
           {!e.available && (
             <Badge size="xs" variant="light" color="yellow">
               Unavailable

@@ -51,7 +51,9 @@ export function Toolbar({ controller, state, matching, view, onView, onTriage }:
 
   return (
     <div className={classes.toolbar}>
-      <span className={classes.count}>{isFiltered(q) ? `${fmt(matching)} of ${fmt(total)} match` : `${fmt(total)} videos`}</span>
+      <span className={classes.count}>
+        {state.list === null ? 'Loading your list…' : isFiltered(q) ? `${fmt(matching)} of ${fmt(total)} match` : `${fmt(total)} videos`}
+      </span>
       {pills.map(([label, clear]) => (
         // Mantine hides the remove button from keyboards and screen readers (it's built for PillsInput): undo that
         <Pill key={label} withRemoveButton onRemove={clear} removeButtonProps={{ 'aria-label': `Remove filter: ${label}`, 'aria-hidden': false, tabIndex: 0 }}>
@@ -81,7 +83,7 @@ export function Toolbar({ controller, state, matching, view, onView, onTriage }:
         ]}
       />
       <Button size="xs" variant="light" leftSection={<IconLayersSubtract size={15} />} disabled={matching === 0} onClick={onTriage}>
-        {`Triage ${fmt(matching)}`}
+        {state.list === null ? 'Triage' : `Triage ${fmt(matching)}`}
       </Button>
     </div>
   );
