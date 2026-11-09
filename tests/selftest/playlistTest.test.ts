@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import { MARKER, TEST_PLAYLIST_TITLE, runPlaylistTest } from '../../src/selftest/playlistTest';
-import { formatChanged } from '../../src/youtube/errors';
+import { TEST_VIDEO_CANDIDATES } from '../../src/selftest/run';
+import { WlmError, formatChanged } from '../../src/youtube/errors';
 import type { SessionStatus } from '../../src/youtube/transport';
 import { FakePlaylists, type FakePlaylistOptions } from '../helpers/fakePlaylists';
 
@@ -15,11 +16,12 @@ async function run(o: FakePlaylistOptions = {}, setup?: (f: FakePlaylists) => vo
   return { fake, report, st, writes };
 }
 
-const WRITE_STEPS = ['create', 'set-description', 'add-one', 'add-batch', 'move-before', 'move-after', 'add-duplicate', 'remove-one', 'rename', 'delete'];
+const WRITE_STEPS = ['create', 'verify', 'set-description', 'add-one', 'add-batch', 'move-before', 'move-after', 'add-duplicate', 'remove-one', 'rename', 'delete'];
 
 test('a full run passes every step and leaves no playlist behind', async () => {
   const { fake, report, st } = await run({}, (f) => f.seed('PLmine', 'Music', ['abcdefghijk']));
   for (const name of ['session', 'list-library', 'list-save-dialog', 'read-back', ...WRITE_STEPS]) expect([name, st[name]]).toEqual([name, 'pass']);
+  expect(fake.createdVideoIds).toEqual([[TEST_VIDEO_CANDIDATES[0]]]);
   expect(st.cleanup).toBeUndefined();
   expect([...fake.playlists.keys()]).toEqual(['PLmine']);
   expect(report.leftoverPlaylist).toBeNull();
@@ -70,7 +72,7 @@ test('with both listings failing, a create without an id is reported as a possib
 });
 
 test('a failure mid-way still deletes the playlist', async () => {
-  const { st, fake } = await run({ failOn: [{ method: 'edit', call: 4 }] }); // the first move
+  const { st, fake } = await run({ failOn: [{ method: 'edit', call: 4 }] }); // set-description, add-one, add-batch, then the first move
   expect(st['move-before']).toBe('fail');
   expect(st.delete).toBe('pass');
   expect(fake.playlists.size).toBe(0);
@@ -85,7 +87,7 @@ test('a delete that can’t be confirmed names the leftover playlist', async () 
 });
 
 test('a changed response shape fails that step and the run reaches cleanup', async () => {
-  const { st, fake } = await run({ failOn: [{ method: 'read', call: 1, error: formatChanged('VLPLfake1', 'neither a playlist header nor a list') }] });
+  const { st, fake } = await run({ failOn: [{ method: 'read', call: 2, error: formatChanged('VLPLfake1', 'neither a playlist header nor a list') }] }); // verify, then read-back
   expect(st['read-back']).toBe('fail');
   expect(st.delete).toBe('pass');
   expect(fake.playlists.size).toBe(0);
@@ -99,4 +101,48 @@ test('duplicate adds are detected and the extra entry removed', async () => {
   const noDup = await run({ duplicates: false });
   expect(noDup.report.findings.duplicateAdds).toBe(false);
   expect(noDup.st['add-duplicate']).toBe('pass');
+});
+
+const limited = () => new WlmError('RateLimited', 'slow down', { status: 429 });
+
+test('an id from the create response that was already in the listing is never written to', async () => {
+  const { fake, st } = await run({ createReturnsId: 'PLmine' }, (f) => f.seed('PLmine', 'Music', ['abcdefghijk']));
+  expect(fake.playlists.get('PLmine')).toEqual({ title: 'Music', description: '', privacy: 'PRIVATE', entries: [{ entryId: 'e1', videoId: 'abcdefghijk' }] });
+  expect(st.create).toBe('pass'); // the real test playlist was found by title instead
+  expect([...fake.playlists.keys()]).toEqual(['PLmine']); // and cleaned up
+});
+
+test('an id that turns out not to be the test playlist is never written to', async () => {
+  // no listing works, so the wrong id can't be ruled out up front: the verify read must catch it
+  const { fake, st, report } = await run({ listings: 'none', createReturnsId: 'PLmine' }, (f) => f.seed('PLmine', 'Music', ['abcdefghijk']));
+  expect(st.verify).toBe('fail');
+  for (const name of WRITE_STEPS.slice(2)) expect([name, st[name]]).toEqual([name, 'skip']);
+  expect(fake.playlists.get('PLmine')).toEqual({ title: 'Music', description: '', privacy: 'PRIVATE', entries: [{ entryId: 'e1', videoId: 'abcdefghijk' }] });
+  expect(fake.calls.filter((c) => c === 'edit' || c === 'deletePlaylist')).toEqual([]);
+  expect(report.leftoverPlaylist).toEqual({ id: null, title: TEST_PLAYLIST_TITLE });
+});
+
+test('a rate-limited read after delete is not proof it was deleted', async () => {
+  const { st, report } = await run({ failOn: [11, 12, 13].map((call) => ({ method: 'read' as const, call, error: limited() })) });
+  expect(st.delete).toBe('fail');
+  expect(st.cleanup).toBe('fail');
+  expect(report.leftoverPlaylist).not.toBeNull();
+});
+
+test('a listing that still shows the playlist after delete means it is not confirmed gone', async () => {
+  const { st, report } = await run({ staleListings: true });
+  expect(st.delete).toBe('fail');
+  expect(report.leftoverPlaylist).not.toBeNull();
+});
+
+test('a create YouTube clearly refused leaves no leftover warning', async () => {
+  const { report, st } = await run({ failOn: [{ method: 'create', call: 1, error: new WlmError('Rejected', 'bad request', { status: 400 }) }] });
+  expect(st.create).toBe('fail');
+  expect(report.leftoverPlaylist).toBeNull();
+});
+
+test('when the playlist’s videos can’t be seen, the duplicate check is skipped instead of guessing', async () => {
+  const { st, report } = await run({ hideEntries: true });
+  expect(st['add-duplicate']).toBe('skip');
+  expect(report.findings.duplicateAdds).toBeUndefined();
 });

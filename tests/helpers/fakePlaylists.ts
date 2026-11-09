@@ -16,6 +16,12 @@ export interface FakePlaylistOptions {
   duplicates?: boolean;
   /** delete answers OK but the playlist stays */
   deleteDoesNothing?: boolean;
+  /** create answers with this id (an existing playlist), whatever it really created */
+  createReturnsId?: string;
+  /** reads return the header but no entries (the list part didn't parse) */
+  hideEntries?: boolean;
+  /** listings keep showing deleted playlists */
+  staleListings?: boolean;
 }
 
 /** In-memory YouTube playlists for testing the playlist test. */
@@ -41,7 +47,8 @@ export class FakePlaylists implements PlaylistProbe {
   private list(which: 'library' | 'saveDialog'): PlaylistSummary[] {
     const ok = this.o.listings ?? 'both';
     if (ok === 'none' || (ok !== 'both' && ok !== which)) throw new WlmError('Rejected', `fake: ${which} listing unavailable`, { status: 400 });
-    return [...this.playlists].map(([id, p]) => ({ id, title: p.title, privacy: p.privacy, containsVideo: null }));
+    const all = this.o.staleListings ? [...this.playlists, ...this.gone] : [...this.playlists];
+    return all.map(([id, p]) => ({ id, title: p.title, privacy: p.privacy, containsVideo: null }));
   }
 
   async listViaLibrary() {
@@ -52,11 +59,14 @@ export class FakePlaylists implements PlaylistProbe {
     this.hit('listViaSaveDialog');
     return this.list('saveDialog');
   }
-  async create(title: string) {
+  readonly createdVideoIds: string[][] = [];
+  private gone = new Map<string, Pl>();
+  async create(title: string, videoIds: string[]) {
     this.hit('create');
+    this.createdVideoIds.push([...videoIds]);
     const id = `PLfake${this.nextId++}`;
-    this.playlists.set(id, { title, description: '', privacy: 'PRIVATE', entries: [] });
-    return { id: this.o.createNoId ? null : id };
+    this.playlists.set(id, { title, description: '', privacy: 'PRIVATE', entries: videoIds.map((videoId) => ({ entryId: `e${this.nextEntry++}`, videoId })) });
+    return { id: this.o.createNoId ? null : (this.o.createReturnsId ?? id) };
   }
   async edit(playlistId: string, actions: Array<Record<string, string>>): Promise<EditOutcome> {
     this.hit('edit');
@@ -103,11 +113,15 @@ export class FakePlaylists implements PlaylistProbe {
       entryId: e.entryId, videoId: e.videoId, position, title: e.videoId, channelName: null, channelId: null,
       durationSec: null, publishedText: null, progressPct: null, thumbnailUrl: null, isShort: false, available: true,
     }));
-    return { header: { title: p.title, description: p.description, privacy: p.privacy, count: p.entries.length }, entries };
+    return { header: { title: p.title, description: p.description, privacy: p.privacy, count: p.entries.length }, entries: this.o.hideEntries ? [] : entries };
   }
   async deletePlaylist(playlistId: string) {
     this.hit('deletePlaylist');
-    if (!this.o.deleteDoesNothing) this.playlists.delete(playlistId);
+    const p = this.playlists.get(playlistId);
+    if (!this.o.deleteDoesNothing && p) {
+      this.gone.set(playlistId, p);
+      this.playlists.delete(playlistId);
+    }
     return { status: 'STATUS_SUCCEEDED' };
   }
 }

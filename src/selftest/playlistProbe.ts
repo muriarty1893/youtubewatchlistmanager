@@ -30,8 +30,8 @@ export interface PlaylistProbe {
   listViaLibrary(): Promise<PlaylistSummary[]>;
   /** playlist/get_add_to_playlist (the "Save to…" dialog) */
   listViaSaveDialog(videoId: string): Promise<PlaylistSummary[]>;
-  /** playlist/create, private */
-  create(title: string): Promise<{ id: string | null }>;
+  /** playlist/create, private, with its first videos (as YouTube's own "new playlist" does) */
+  create(title: string, videoIds: string[]): Promise<{ id: string | null }>;
   /** browse/edit_playlist on any playlist */
   edit(playlistId: string, actions: Array<Record<string, string>>): Promise<EditOutcome>;
   /** browse VL<id>, first page */
@@ -125,12 +125,12 @@ export function createPlaylistProbe(t: Transport, hooks: ApiHooks = {}): Playlis
         assertLoggedIn(json);
         return collectPlaylists(json);
       }),
-    create: (title) =>
-      send('playlist/create', { title, privacyStatus: 'PRIVATE' }, (json) => {
+    create: (title, videoIds) =>
+      send('playlist/create', { title, privacyStatus: 'PRIVATE', videoIds }, (json) => {
         assertLoggedIn(json);
         if (!isObj(json)) throw formatChanged('playlist/create', 'response is not an object');
-        const found = findAll(json, (o) => typeof o.playlistId === 'string' && o.playlistId !== '')[0];
-        return { id: found ? (found.playlistId as string) : null };
+        // only the response's own playlistId: a nested one may belong to anything (e.g. a WL watch link)
+        return { id: typeof json.playlistId === 'string' && json.playlistId !== '' ? json.playlistId : null };
       }),
     edit: (playlistId, actions) =>
       send('browse/edit_playlist', { playlistId, actions }, (json) => {

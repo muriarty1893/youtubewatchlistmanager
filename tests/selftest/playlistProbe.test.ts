@@ -55,12 +55,22 @@ test('the library listing finds playlists in renderer and view-model shapes, wit
   ]);
 });
 
-test('create returns the new id, or null when the response has none', async () => {
+test('create sends the first video like YouTube’s own dialog, and returns the new id or null', async () => {
   const { transport, calls } = fakeTransport([ok({ playlistId: 'PLnew', status: 'STATUS_SUCCEEDED' }), ok({ status: 'STATUS_SUCCEEDED' })]);
   const probe = createPlaylistProbe(transport);
-  expect(await probe.create('WLM test — safe to delete')).toEqual({ id: 'PLnew' });
-  expect(calls[0]).toEqual({ endpoint: 'playlist/create', body: { title: 'WLM test — safe to delete', privacyStatus: 'PRIVATE' } });
-  expect(await probe.create('x')).toEqual({ id: null });
+  expect(await probe.create('WLM test — safe to delete', ['jNQXAC9IVRw'])).toEqual({ id: 'PLnew' });
+  expect(calls[0]).toEqual({ endpoint: 'playlist/create', body: { title: 'WLM test — safe to delete', privacyStatus: 'PRIVATE', videoIds: ['jNQXAC9IVRw'] } });
+  expect(await probe.create('x', ['jNQXAC9IVRw'])).toEqual({ id: null });
+});
+
+test('create only trusts a playlistId at the top of the response', async () => {
+  const { transport } = fakeTransport([
+    ok({ responseContext: {}, actions: [{ openPopupAction: { popup: { watchEndpoint: { playlistId: 'WL' } } } }] }),
+    ok({ playlistId: '' }),
+  ]);
+  const probe = createPlaylistProbe(transport);
+  expect(await probe.create('x', ['jNQXAC9IVRw'])).toEqual({ id: null });
+  expect(await probe.create('x', ['jNQXAC9IVRw'])).toEqual({ id: null });
 });
 
 test('read gives the header’s title, description, privacy and count, and the entries', async () => {

@@ -4,10 +4,13 @@
 // - Only the playlist this run created is ever changed: the id `create` returned, or else a
 //   playlist found afterwards with the exact test title that was absent from the listing taken
 //   before the first write. Without a working listing, nothing is looked up by title.
-// - Cleanup runs whenever a write happened and the delete step didn't pass, and anything it can't
-//   confirm gone is named in the report instead of passing.
+// - Before any write to it, the playlist is read back: it must have the test title and only the
+//   first test video. Otherwise nothing is written to it, and it is never deleted.
+// - Cleanup runs whenever a create may have applied and the delete step didn't pass. "Gone" needs a
+//   failed read that isn't a passing condition (rate limit, logout, network, server error) and, when
+//   a listing works, a listing without it. Anything not confirmed gone is named in the report.
 
-import { serializeError } from '../youtube/errors';
+import { WlmError, serializeError } from '../youtube/errors';
 import type { SessionStatus } from '../youtube/transport';
 import type { Entry } from '../youtube/types';
 import type { PlaylistProbe, PlaylistSummary } from './playlistProbe';
@@ -35,18 +38,30 @@ export interface PlaylistTestDeps {
 }
 
 type StepResult = { status: SelfTestStep['status']; detail: string };
-const WRITE_STEPS = ['create', 'set-description', 'read-back', 'add-one', 'add-batch', 'move-before', 'move-after', 'add-duplicate', 'remove-one', 'rename', 'delete'] as const;
+const WRITE_STEPS = ['create', 'verify', 'set-description', 'read-back', 'add-one', 'add-batch', 'move-before', 'move-after', 'add-duplicate', 'remove-one', 'rename', 'delete'] as const;
 
 const describeError = (e: unknown) => {
   const s = serializeError(e);
   return `${s.name}: ${s.message}`;
 };
 
+/** An error after which the request definitely did not apply. */
+const definitelyNotApplied = (e: unknown) =>
+  e instanceof WlmError && (e.name === 'Rejected' || e.name === 'NotLoggedIn' || e.name === 'RateLimited');
+
+/** Errors that say nothing about whether a playlist exists. */
+function inconclusive(e: unknown): boolean {
+  if (!(e instanceof WlmError)) return true;
+  if (e.name === 'RateLimited' || e.name === 'NotLoggedIn' || e.name === 'ConnectorUnavailable') return true;
+  const status = typeof e.details?.status === 'number' ? e.details.status : null;
+  return e.name === 'RequestFailed' && (status === null || status === 0 || status >= 500);
+}
+
 export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTestReport> {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const writeDelayMs = d.writeDelayMs ?? 1000;
   const p = d.probe;
-  const [A, B, C] = TEST_VIDEO_CANDIDATES;
+  const [A, B, C, D] = TEST_VIDEO_CANDIDATES;
   const report: PlaylistTestReport = { startedAt: new Date().toISOString(), session: null, steps: [], findings: {}, leftoverPlaylist: null };
 
   let writes = 0;
@@ -99,35 +114,43 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
     listings.library && listings.saveDialog ? 'both' : listings.library ? 'library' : listings.saveDialog ? 'saveDialog' : 'none';
   const before: Set<string> | null =
     listings.library || listings.saveDialog ? new Set([...(listings.library ?? []), ...(listings.saveDialog ?? [])].map((x) => x.id)) : null;
+  const listNow = () => (listings.saveDialog ? p.listViaSaveDialog(A) : p.listViaLibrary());
 
+  /** never ours: Watch Later, Liked videos, anything listed before the first write, an id that failed verification */
+  const notOurs = new Set<string>(['WL', 'LL', ...(before ?? [])]);
   /** a playlist with `title` that wasn't there before the first write (only with a working listing) */
   const findNew = async (title: string): Promise<string | null> => {
     if (before === null) return null;
-    const now = listings.saveDialog ? await p.listViaSaveDialog(A) : await p.listViaLibrary();
-    const fresh = now.filter((x) => x.title === title && !before.has(x.id));
+    const fresh = (await listNow()).filter((x) => x.title === title && !notOurs.has(x.id));
     return fresh.length === 1 ? fresh[0]!.id : null;
   };
 
-  // 3. create
+  // 3. create, with the first test video, as YouTube's own "new playlist" does
   let id: string | null = null;
+  let maybeCreated = false;
   let title = TEST_PLAYLIST_TITLE;
   let deleted = false;
   const created = await step('create', async () => {
     let returned: string | null = null;
     let error: unknown = null;
     try {
-      returned = (await write(() => p.create(TEST_PLAYLIST_TITLE))).id;
+      returned = (await write(() => p.create(TEST_PLAYLIST_TITLE, [A]))).id;
     } catch (e) {
       error = e; // it may have applied anyway: look for it below
     }
+    maybeCreated = error === null || !definitelyNotApplied(error);
     report.findings.createReturnsId = returned !== null;
-    if (returned !== null) {
+    if (returned !== null && !notOurs.has(returned)) {
       id = returned;
       return { status: 'pass', detail: `created ${id}` };
     }
+    const suspicious = returned !== null ? `the response named ${returned}, which isn't a new playlist; ` : '';
     id = await findNew(TEST_PLAYLIST_TITLE);
-    if (id !== null) return { status: error ? 'fail' : 'pass', detail: `${error ? `${describeError(error)}; ` : ''}found by title: ${id}` };
-    return { status: 'fail', detail: error ? describeError(error) : 'no playlist id in the response, and it could not be found by title' };
+    if (id !== null) {
+      maybeCreated = true;
+      return { status: error ? 'fail' : 'pass', detail: `${suspicious}${error ? `${describeError(error)}; ` : ''}found by title: ${id}` };
+    }
+    return { status: 'fail', detail: `${suspicious}${error ? describeError(error) : 'no usable playlist id in the response, and it could not be found by title'}` };
   });
 
   if (id === null) {
@@ -145,7 +168,21 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
   const entryOf = (videoId: string) => entries.find((e) => e.videoId === videoId)?.entryId;
   const order = () => entries.map((e) => e.videoId).join(',');
 
-  // 4–5. description and read-back
+  // 4. verify, before any write to it: the test title and only the first test video
+  const verified = await step('verify', async () => {
+    const { header } = await read();
+    const videosOk = entries.length > 0 ? order() === A : header.count === 1;
+    if (header.title === TEST_PLAYLIST_TITLE && videosOk) return { status: 'pass', detail: 'it is the test playlist' };
+    return { status: 'fail', detail: `not the test playlist (title "${header.title}", ${header.count} videos): nothing will be written to it` };
+  });
+  if (verified !== 'pass') {
+    notOurs.add(pid);
+    id = null;
+    skip(WRITE_STEPS.slice(2), 'the created playlist could not be verified');
+    return finish();
+  }
+
+  // 5. description and read-back
   await step('set-description', async () => {
     await write(() => p.edit(pid, [{ action: 'ACTION_SET_PLAYLIST_DESCRIPTION', playlistDescription: MARKER }]));
     return { status: 'pass', detail: 'description set' };
@@ -156,24 +193,24 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
     const problems = [
       header.title !== TEST_PLAYLIST_TITLE && `title "${header.title}"`,
       !(header.description ?? '').includes(MARKER) && 'marker missing from the description',
-      header.count !== 0 && `count ${header.count}`,
+      header.count !== 1 && `count ${header.count}`,
     ].filter(Boolean);
     return problems.length === 0
-      ? { status: 'pass', detail: `title, marker and count 0 read back; privacy ${header.privacy ?? 'not shown'}` }
+      ? { status: 'pass', detail: `title, marker and count 1 read back; privacy ${header.privacy ?? 'not shown'}` }
       : { status: 'fail', detail: `${problems.join('; ')} (privacy ${header.privacy ?? 'not shown'})` };
   });
 
-  // 6. adds
+  // 6. adds: one, then two in one request
   await step('add-one', async () => {
-    const out = await write(() => p.edit(pid, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: A }]));
+    const out = await write(() => p.edit(pid, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: B }]));
     report.findings.addReturnsEntryIds = Object.keys(out.addedSetVideoIds).length > 0;
     const { header } = await read();
-    return header.count === 1 && entryOf(A) ? { status: 'pass', detail: 'count 1' } : { status: 'fail', detail: `count ${header.count}, order ${order()}` };
+    return header.count === 2 ? { status: 'pass', detail: `count 2, order ${order()}` } : { status: 'fail', detail: `count ${header.count}, order ${order()}` };
   });
   await step('add-batch', async () => {
-    await write(() => p.edit(pid, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: B }, { action: 'ACTION_ADD_VIDEO', addedVideoId: C }]));
+    await write(() => p.edit(pid, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: C }, { action: 'ACTION_ADD_VIDEO', addedVideoId: D }]));
     const { header } = await read();
-    return header.count === 3 ? { status: 'pass', detail: `count 3, order ${order()}` } : { status: 'fail', detail: `count ${header.count}, order ${order()}` };
+    return header.count === 4 ? { status: 'pass', detail: `count 4, order ${order()}` } : { status: 'fail', detail: `count ${header.count}, order ${order()}` };
   });
 
   // 7. reordering
@@ -181,23 +218,24 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
   report.findings.moveAfter = false;
   await step('move-before', async () => {
     const [c, a] = [entryOf(C), entryOf(A)];
-    if (!c || !a) return { status: 'skip', detail: 'test videos not in the playlist' };
+    if (!c || !a) return { status: 'skip', detail: 'test videos not visible in the playlist' };
     await write(() => p.edit(pid, [{ action: 'ACTION_MOVE_VIDEO_BEFORE', setVideoId: c, movedSetVideoIdSuccessor: a }]));
     await read();
-    report.findings.moveBefore = order() === [C, A, B].join(',');
+    report.findings.moveBefore = order() === [C, A, B, D].join(',');
     return report.findings.moveBefore ? { status: 'pass', detail: 'C moved before A' } : { status: 'fail', detail: `order ${order()}` };
   });
   await step('move-after', async () => {
     const [c, a] = [entryOf(C), entryOf(A)];
-    if (!c || !a) return { status: 'skip', detail: 'test videos not in the playlist' };
+    if (!c || !a) return { status: 'skip', detail: 'test videos not visible in the playlist' };
     await write(() => p.edit(pid, [{ action: 'ACTION_MOVE_VIDEO_AFTER', setVideoId: c, movedSetVideoIdPredecessor: a }]));
     await read();
-    report.findings.moveAfter = order() === [A, C, B].join(',');
+    report.findings.moveAfter = order() === [A, C, B, D].join(',');
     return report.findings.moveAfter ? { status: 'pass', detail: 'C moved after A' } : { status: 'fail', detail: `order ${order()}` };
   });
 
-  // 8. duplicate add
+  // 8. duplicate add (only when the playlist's videos can be seen: otherwise there's nothing to compare)
   await step('add-duplicate', async () => {
+    if (!entryOf(A)) return { status: 'skip', detail: 'the playlist’s videos are not visible' };
     const known = new Set(entries.map((e) => e.entryId));
     await write(() => p.edit(pid, [{ action: 'ACTION_ADD_VIDEO', addedVideoId: A }]));
     await read();
@@ -214,7 +252,7 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
   // 9–10. remove one, rename
   await step('remove-one', async () => {
     const b = entryOf(B);
-    if (!b) return { status: 'skip', detail: 'video B not in the playlist' };
+    if (!b) return { status: 'skip', detail: 'video B not visible in the playlist' };
     const countBefore = entries.length;
     await write(() => p.edit(pid, [{ action: 'ACTION_REMOVE_VIDEO', setVideoId: b }]));
     const { header } = await read();
@@ -231,48 +269,54 @@ export async function runPlaylistTest(d: PlaylistTestDeps): Promise<PlaylistTest
   });
 
   // 11. delete
-  const confirmGone = async (): Promise<string | null> => {
-    try {
-      await p.read(pid);
-      return null;
-    } catch (e) {
-      return describeError(e);
-    }
-  };
   await step('delete', async () => {
     const out = await write(() => p.deletePlaylist(pid));
-    const gone = await confirmGone();
     report.findings.deleteStatus = out.status;
-    report.findings.readAfterDelete = gone;
-    if (gone === null) return { status: 'fail', detail: 'still readable after delete' };
+    const check = await confirmGone(pid);
+    report.findings.readAfterDelete = check.detail;
+    if (!check.gone) return { status: 'fail', detail: `not confirmed deleted: ${check.detail}` };
     deleted = true;
-    return { status: 'pass', detail: `deleted; reading it now fails (${gone})` };
+    return { status: 'pass', detail: `deleted; reading it now fails (${check.detail})` };
   });
 
   return finish();
 
-  async function finish(): Promise<PlaylistTestReport> {
-    if (writes > 0 && !deleted) {
-      await step('cleanup', async () => {
-        const target = id ?? (await findNew(TEST_PLAYLIST_TITLE).catch(() => null));
-        if (target === null) {
-          report.leftoverPlaylist = { id: null, title };
-          return { status: 'fail', detail: `could not identify the test playlist; please delete “${title}” from your YouTube library` };
-        }
+  /** Gone only on a conclusive failed read and, when a listing works, a listing without it. */
+  async function confirmGone(target: string): Promise<{ gone: boolean; detail: string }> {
+    try {
+      await p.read(target);
+      return { gone: false, detail: 'still readable' };
+    } catch (e) {
+      if (inconclusive(e)) return { gone: false, detail: `couldn’t check: ${describeError(e)}` };
+      if (before !== null) {
         try {
-          await write(() => p.deletePlaylist(target));
-        } catch {
-          // checked below
+          if ((await listNow()).some((x) => x.id === target)) return { gone: false, detail: 'still listed' };
+        } catch (e2) {
+          return { gone: false, detail: `couldn’t check the listing: ${describeError(e2)}` };
         }
-        try {
-          await p.read(target);
-        } catch {
-          return { status: 'pass', detail: 'test playlist deleted' };
-        }
-        report.leftoverPlaylist = { id: target, title };
-        return { status: 'fail', detail: `please delete “${title}” from your YouTube library` };
-      });
+      }
+      return { gone: true, detail: describeError(e) };
     }
+  }
+
+  async function finish(): Promise<PlaylistTestReport> {
+    if (!maybeCreated || deleted) return report;
+    await step('cleanup', async () => {
+      const target = id ?? (await findNew(TEST_PLAYLIST_TITLE).catch(() => null));
+      if (target === null) {
+        report.leftoverPlaylist = { id: null, title };
+        return { status: 'fail', detail: `could not identify the test playlist; please delete “${title}” from your YouTube library` };
+      }
+      try {
+        await write(() => p.deletePlaylist(target));
+      } catch {
+        // checked below
+      }
+      const check = await confirmGone(target);
+      if (check.gone) return { status: 'pass', detail: 'test playlist deleted' };
+      report.leftoverPlaylist = { id: target, title };
+      return { status: 'fail', detail: `${check.detail}; please delete “${title}” from your YouTube library` };
+    });
     return report;
   }
 }
