@@ -1,0 +1,18 @@
+.card { display: grid; gap: 6px; padding: 6px; border-radius: 12px; border: 1px solid transparent; cursor: default; min-width: 0; }
+.card:hover { background: var(--wlm-card); }
+.card[data-selected='true'] { border-color: var(--wlm-teal); background: var(--wlm-teal-soft); }
+.card[data-focused='true'] { outline: 2px solid var(--wlm-text3); outline-offset: 1px; }
+.card[data-pending='true'] { opacity: 0.45; }
+.thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--wlm-raised); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.placeholder { width: 100%; height: 100%; display: grid; place-items: center; color: var(--wlm-text3); font-size: 12px; font-weight: 600;
+  background: repeating-linear-gradient(135deg, var(--wlm-raised) 0 10px, var(--wlm-card) 10px 20px); }
+.duration { position: absolute; right: 6px; bottom: 6px; padding: 1px 5px; border-radius: 4px; font-size: 11px; font-weight: 600; color: var(--wlm-text); background: rgba(0, 0, 0, 0.78); font-variant-numeric: tabular-nums; }
+.progress { position: absolute; left: 0; bottom: 0; height: 3px; background: var(--wlm-red); }
+.check { position: absolute; left: 7px; top: 7px; opacity: 0; transition: opacity 0.15s ease; }
+.card:hover .check, .card[data-selected='true'] .check, .check:focus-within { opacity: 1; }
+.title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--wlm-text); min-height: 35px; }
+.meta { font-size: 12px; color: var(--wlm-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chips { display: flex; gap: 6px; align-items: center; min-height: 0; flex-wrap: wrap; font-size: 11px; color: var(--wlm-text3); }
+.chips:empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .check { transition: none; } }
