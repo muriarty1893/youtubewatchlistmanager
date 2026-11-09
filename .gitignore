@@ -2,3 +2,7 @@ node_modules/
 .output/
 .wxt/
 tests/fixtures/
+
+# test reports and screenshots from the user (personal data)
+/wlm-*.json
+/Ekran g*.png
