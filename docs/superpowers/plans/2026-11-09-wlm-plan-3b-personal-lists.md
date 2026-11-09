@@ -1,3 +1,5 @@
+> **Superseded (2026-11-09), not built.** The user chose lists as private YouTube playlists: see `docs/superpowers/specs/2026-11-09-wlm-lists-as-playlists-design.md` and Plans 3b-1 / 3b-2.
+
 # Watch Later Manager — Plan 3b: Personal Lists (milestone 3) Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.

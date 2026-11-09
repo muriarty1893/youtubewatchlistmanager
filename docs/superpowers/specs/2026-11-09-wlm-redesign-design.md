@@ -326,6 +326,8 @@ All are Mantine modals with Cancel focused by default:
 
 ## 6. Personal lists
 
+> **Replaced (2026-11-09):** lists are private YouTube playlists — see `2026-11-09-wlm-lists-as-playlists-design.md`. This section is kept for the record.
+
 ### 6.1 Storage
 
 Two new keys in `chrome.storage.local` (the `unlimitedStorage` permission is already there):
