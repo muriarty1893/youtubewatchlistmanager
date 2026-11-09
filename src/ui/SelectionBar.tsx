@@ -1,4 +1,4 @@
-import { fmt } from './format';
+import { fmt } from '../manager/format';
 
 export function SelectionBar(p: {
   count: number;

@@ -2,8 +2,8 @@ import { ActionIcon, Badge, Button, Kbd, Progress, Text, TextInput, ThemeIcon, T
 import { IconActivity, IconListDetails, IconRefresh, IconSearch } from '@tabler/icons-react';
 import type { RefObject } from 'react';
 import { WL_CAP, type AppState, type Controller } from '../app/controller';
-import { fmt, syncedAgo } from '../ui/format';
-import { useNow } from '../ui/useController';
+import { fmt, syncedAgo } from './format';
+import { useNow } from './useController';
 import classes from './Header.module.css';
 
 export interface HeaderProps {

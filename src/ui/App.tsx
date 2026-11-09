@@ -7,13 +7,13 @@ import { Banners } from './Banners';
 import { ConfirmDialog } from './ConfirmDialog';
 import { DropOverlay, isLinkDrag } from './DropOverlay';
 import { Filters } from './Filters';
-import { fmt } from './format';
-import { isTypingTarget } from './keyboard';
+import { fmt } from '../manager/format';
+import { isTypingTarget } from '../manager/keyboard';
 import { SelectionBar } from './SelectionBar';
 import { CSS } from './styles';
 import { TopBar } from './TopBar';
 import { TriageView } from './TriageView';
-import { useController } from './useController';
+import { useController } from '../manager/useController';
 import { VideoList } from './VideoList';
 
 export interface AppProps {

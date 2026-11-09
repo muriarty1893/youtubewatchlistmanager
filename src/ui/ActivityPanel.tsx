@@ -1,8 +1,8 @@
 import { useRef } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import type { Operation } from '../app/types';
-import { downloadText, stamp } from './download';
-import { fmt } from './format';
+import { downloadText, stamp } from '../manager/download';
+import { fmt } from '../manager/format';
 
 const STATUS: Record<Operation['status'], string> = {
   queued: 'Waiting',

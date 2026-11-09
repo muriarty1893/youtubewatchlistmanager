@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import type { Entry } from '../youtube/types';
-import { formatDuration, thumbFor, watchUrl } from './format';
+import { formatDuration, thumbFor, watchUrl } from '../manager/format';
 
 export interface RowProps {
   entry: Entry;

@@ -1,11 +1,12 @@
 import { Text } from '@mantine/core';
 import { useRef } from 'react';
 import type { Controller } from '../app/controller';
-import { fmt } from '../ui/format';
-import { useController } from '../ui/useController';
+import { fmt } from './format';
+import { useController } from './useController';
 import type { Transport } from '../youtube/transport';
 import classes from './App.module.css';
 import { Header } from './Header';
+import { Sidebar } from './Sidebar';
 
 export interface AppProps {
   controller: Controller;
@@ -23,7 +24,9 @@ export function App({ controller }: AppProps) {
     <div className={classes.app}>
       <Header controller={controller} state={state} onActivity={() => {}} searchRef={searchRef} />
       <div className={classes.body}>
-        <aside className={classes.sidebar} aria-label="Sidebar" />
+        <aside className={classes.sidebar} aria-label="Sidebar">
+          <Sidebar controller={controller} state={state} />
+        </aside>
         <main className={classes.main}>
           <Text p="lg" c="dimmed">
             {`${fmt(entries.length)} videos`}

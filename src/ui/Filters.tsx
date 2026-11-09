@@ -1,7 +1,7 @@
 import { useMemo, useState, type RefObject } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import { channelCounts, isFiltered, normalizeText, type DurationPreset, type SortKey, type ViewQuery } from '../view/query';
-import { fmt } from './format';
+import { fmt } from '../manager/format';
 
 const DURATIONS: Array<[string, string]> = [
   ['', 'Any length'],

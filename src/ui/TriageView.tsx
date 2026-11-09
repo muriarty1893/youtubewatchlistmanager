@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import type { Controller } from '../app/controller';
 import type { Entry } from '../youtube/types';
-import { fmt, formatDuration, thumbFor, watchUrl } from './format';
+import { fmt, formatDuration, thumbFor, watchUrl } from '../manager/format';
 
 const BATCH = 10;
 

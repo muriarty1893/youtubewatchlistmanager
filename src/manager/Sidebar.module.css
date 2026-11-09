@@ -1,0 +1,7 @@
+.sidebar { display: flex; flex-direction: column; gap: 18px; padding: 16px 14px; }
+.heading { display: flex; align-items: center; justify-content: space-between; margin: 0 0 8px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--wlm-text3); }
+.group { display: flex; flex-direction: column; gap: 10px; }
+.channel { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; }
+.channel[data-checked='true'] { background: var(--wlm-teal-soft); }
+.count { margin-left: auto; font-size: 12px; color: var(--wlm-text3); font-variant-numeric: tabular-nums; }
+.range { display: flex; gap: 8px; }

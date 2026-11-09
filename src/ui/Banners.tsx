@@ -1,6 +1,6 @@
 import type { AppState, Controller } from '../app/controller';
 import { progressOf } from './ActivityPanel';
-import { fmt } from './format';
+import { fmt } from '../manager/format';
 
 export function Banners({ controller, state }: { controller: Controller; state: AppState }) {
   const paused = state.paused[0];

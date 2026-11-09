@@ -1,7 +1,7 @@
 import type { AppState, Controller } from '../app/controller';
 import { WL_CAP } from '../app/controller';
-import { fmt, syncedAgo } from './format';
-import { useNow } from './useController';
+import { fmt, syncedAgo } from '../manager/format';
+import { useNow } from '../manager/useController';
 
 export function TopBar({ controller, state, onActivity, onTriage }: {
   controller: Controller;
