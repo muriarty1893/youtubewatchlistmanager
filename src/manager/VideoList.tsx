@@ -19,6 +19,8 @@ export function VideoList({ controller, state, entries, focusedId, onFocusRow, i
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_HEIGHT,
     overscan: 10,
+    // room to scroll the last cards out from under the floating selection bar
+    paddingEnd: 96,
     ...fixedRect(initialRect),
   });
 

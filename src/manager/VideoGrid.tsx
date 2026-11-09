@@ -55,6 +55,8 @@ export function VideoGrid({ controller, state, entries, focusedId, onFocusRow, i
     getScrollElement: () => scrollRef.current,
     estimateSize: () => rowHeight,
     overscan: 3,
+    // room to scroll the last cards out from under the floating selection bar
+    paddingEnd: 96,
     ...fixedRect(initialRect),
   });
   useEffect(() => virtualizer.measure(), [virtualizer, rowHeight]);

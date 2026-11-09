@@ -3,6 +3,7 @@ import type { Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Transport } from '../youtube/transport';
 import classes from './App.module.css';
+import { BulkBar } from './BulkBar';
 import { ConfirmModal } from './ConfirmModal';
 import { fmt } from './format';
 import { Header } from './Header';
@@ -77,6 +78,12 @@ export function App({ controller, initialRect }: AppProps) {
     [resetExtend],
   );
 
+  const selectedIds = [...state.selection.ids];
+  const videoIdsOf = (entryIds: string[]) => {
+    const byId = new Map(state.list?.entries.map((e) => [e.entryId, e.videoId]) ?? []);
+    return entryIds.map((id) => byId.get(id)).filter((v): v is string => v !== undefined);
+  };
+
   const confirmCount = confirm === null ? 0 : confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length;
 
   return (
@@ -95,6 +102,16 @@ export function App({ controller, initialRect }: AppProps) {
           )}
         </main>
       </div>
+      <BulkBar
+        count={selectedIds.length}
+        matching={entries.length}
+        allMatchingSelected={entries.every((e) => state.selection.ids.has(e.entryId))}
+        onSelectAll={() => controller.selectAllMatching()}
+        onRemove={() => requestRemove(selectedIds)}
+        onMoveTop={() => controller.move(videoIdsOf(selectedIds), 'top')}
+        onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
+        onClear={() => controller.clearSelection()}
+      />
       <ConfirmModal
         opened={confirm !== null}
         title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}
