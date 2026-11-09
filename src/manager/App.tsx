@@ -180,7 +180,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
         {addResult && <Toast data-add-result text={addResult.text} tone={addResult.problem ? 'red' : 'teal'} onClose={closeAddResult} />}
       </div>
       <BulkBar
-        count={selectedIds.length}
+        count={triage === null ? selectedIds.length : 0}
         matching={entries.length}
         allMatchingSelected={entries.every((e) => state.selection.ids.has(e.entryId))}
         onSelectAll={() => controller.selectAllMatching()}

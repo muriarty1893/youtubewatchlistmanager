@@ -131,8 +131,12 @@ export function TriageView({ controller, entries, total, onExit }: { controller:
       ) : (
         <>
           <div className={classes.body}>
-            <div className={classes.thumb}>
-              {current.available && <img src={thumbFor(current.videoId, null, 'hq')} alt="" draggable={false} />}
+            <div className={classes.thumb} data-thumb>
+              {current.available ? (
+                <img src={thumbFor(current.videoId, current.thumbnailUrl, 'hq')} alt="" draggable={false} />
+              ) : (
+                <div className={classes.placeholder}>{current.title}</div>
+              )}
               {current.durationSec !== null && <span className={classes.duration}>{formatDuration(current.durationSec)}</span>}
               {current.progressPct !== null && <span className={classes.bar} style={{ width: `${current.progressPct}%` }} />}
             </div>

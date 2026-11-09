@@ -53,6 +53,17 @@ const TOPICS = [
   'Istanbul', 'Satellites', 'Origami', 'the Internet', 'React', 'Pizza', 'Volcanoes', 'Bees', 'Trains', 'Elevators',
 ];
 
+/** A small gradient thumbnail as an inline SVG (artifact previews block remote images). */
+function svgThumb(hue: number): string {
+  const svg =
+    `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 320 180'>` +
+    `<defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'>` +
+    `<stop offset='0' stop-color='hsl(${hue} 70% 58%)'/><stop offset='1' stop-color='hsl(${(hue + 200) % 360} 45% 16%)'/>` +
+    `</linearGradient></defs><rect width='320' height='180' fill='url(#g)'/>` +
+    `<path d='M146 72 L182 90 L146 108 Z' fill='white' fill-opacity='0.55'/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 const ID_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /** mulberry32: small deterministic PRNG */
@@ -104,6 +115,7 @@ export function seedVideos(n: number, seed = 1): { videoIds: string[]; details: 
       isShort: durationSec < 60,
       publishedText,
       progressPct: r() < 0.15 ? between(5, 100) : null,
+      thumbnailUrl: svgThumb(between(0, 359)),
       available: true,
     };
   }

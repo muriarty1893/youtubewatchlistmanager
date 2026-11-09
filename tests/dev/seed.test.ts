@@ -21,3 +21,8 @@ test('the mix has Shorts, long videos and unavailable ones', () => {
   expect(all.some((d) => d.progressPct != null)).toBe(true);
   expect(all.some((d) => /önce/.test(d.publishedText ?? ''))).toBe(true);
 });
+
+test("available videos get an inline thumbnail (previews can't load remote images)", () => {
+  const all = Object.values(seedVideos(200).details);
+  expect(all.filter((d) => d.available).every((d) => d.thumbnailUrl?.startsWith('data:image/svg+xml'))).toBe(true);
+});

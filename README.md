@@ -5,6 +5,18 @@ YouTube Watch Later list, using the YouTube login you already have in Brave.
 
 Click the toolbar icon: your Watch Later opens with the manager on top.
 
+## The screen
+
+- **Header:** search, how full Watch Later is ("4,612 of 5,000 · 388 free"), sync status with
+  Refresh, and **Activity**.
+- **Sidebar:** Watch Later with its count, then the filters: channels (with counts and a search),
+  length, "only the oldest N", and "only unavailable videos".
+- **Main area:** the count and the active filters (click × on one to drop it), sort, **Grid** or
+  **List**, and **Triage**. Below it, your videos as cards or rows.
+- **Selection bar:** appears at the bottom when anything is selected: select all matching, move to
+  top or bottom, remove.
+- **Messages** appear bottom right, with **Undo** when they report a change.
+
 ## What it does
 
 - **See everything.** All of your Watch Later (up to 5,000), including private and deleted
@@ -13,15 +25,16 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 - **Find videos.** Search titles and channels (Turkish-aware), filter by channel, length,
   "oldest N", or "unavailable only", and sort by YouTube order, your own order, title,
   channel, duration or published date. Sorting never changes YouTube.
-- **Remove in bulk.** Select by clicking rows or their checkboxes, Shift-click ranges, drag
-  across rows, or **Select all N matching**. Removing more than one video asks first, and a backup of your
-  whole list is saved before every removal. Rows stay greyed out ("removing…") until
+- **Remove in bulk.** Select by clicking cards or rows or their checkboxes, Shift-click ranges,
+  drag across rows (List view), or **Select all N matching**. Removing more than one video asks first, and a backup of your
+  whole list is saved before every removal. Videos stay greyed out ("Removing…") until
   YouTube has confirmed each one.
 - **Triage.** Go through the current filtered list one video at a time and decide.
 - **Add.** Drag YouTube links from another tab onto the manager, or paste them (Ctrl+V).
-- **Your own order.** Pick "Custom order" and drag rows by their handle, or use
+- **Your own order.** Pick "Custom order", switch to List, and drag rows by their handle, or use
   **Move to top / bottom**. Stored only in the extension.
-- **Undo.** The last 20 changes can be undone from the Activity panel (Ctrl+Z undoes the latest).
+- **Undo.** The last 20 changes can be undone from the Activity panel (Ctrl+Z undoes the latest,
+  and the message after a change has an Undo button).
 - **Activity panel.** Progress of every change, errors with Retry/Discard, undo history,
   backups (export as JSON), and the connection test.
 
@@ -74,7 +87,8 @@ After rebuilding, click the reload icon on the extension's card.
 
 ## Run the connection test
 
-If something stops working after a YouTube update, open **Activity → Run connection test**:
+If something stops working after a YouTube update, open **Activity → Connection test → Run
+connection test**:
 
 1. Make sure you're logged in to YouTube in Brave.
 2. Click **Run test** and keep the tab open until it finishes (a few minutes for a
@@ -103,8 +117,10 @@ The report contains part of your list and stays on your computer.
 
 - The extension only runs in the one tab it opens. Your other YouTube tabs never get
   any extension code.
-- Requests to YouTube are made from inside YouTube's own page, with the same login and
+- The manager itself is an extension page shown over that YouTube tab. It reaches YouTube
+  through the tab: requests are made from inside YouTube's own page, with the same login and
   client settings YouTube's own Watch Later page uses. Nothing is copied out of Brave.
+- Your keys, scrolling and drops stay inside the manager; YouTube's page underneath never sees them.
 
 ## Known limitations
 
@@ -129,4 +145,8 @@ The report contains part of your list and stays on your computer.
 npm test          # unit tests
 npm run typecheck
 npm run build
+npm run preview:build   # the manager over a fake YouTube with example videos, in .output/preview
 ```
+
+The preview needs no extension: serve `.output/preview` with any static server and open
+`preview.html`.

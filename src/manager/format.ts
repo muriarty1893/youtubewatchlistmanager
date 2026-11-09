@@ -17,7 +17,14 @@ export function syncedAgo(syncedAt: number, now: number): string {
   return `Synced ${Math.round(min / 60)} h ago`;
 }
 
-export const thumbFor = (videoId: string, url: string | null, size: 'mq' | 'hq' = 'mq') =>
-  url ?? `https://i.ytimg.com/vi/${videoId}/${size}default.jpg`;
+/**
+ * Thumbnail for a size: 'mq' prefers the URL YouTube listed, 'hq' asks YouTube for the large one.
+ * An inline image (previews) is used as it is at every size.
+ */
+export function thumbFor(videoId: string, url: string | null, size: 'mq' | 'hq' = 'mq'): string {
+  if (url?.startsWith('data:')) return url;
+  if (size === 'hq') return `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  return url ?? `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+}
 
 export const watchUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;

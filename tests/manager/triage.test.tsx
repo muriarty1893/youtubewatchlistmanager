@@ -99,3 +99,21 @@ test('I9: one triage session saves one backup', async () => {
   await act(() => c.idle());
   expect(c.getState().backups).toHaveLength(1);
 });
+
+test('the selection bar hides while triage is open', async () => {
+  const r = await renderManager(vids(5));
+  act(() => r.c.toggle(r.entryOf(vids(5)[1]!)));
+  expect(screen.getByText('1 selected')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /^Triage/ }));
+  expect(screen.queryByText('1 selected')).toBeNull();
+  fireEvent.keyDown(screen.getByRole('dialog', { name: 'Triage' }), { key: 'Escape' });
+  expect(screen.getByText('1 selected')).toBeTruthy();
+});
+
+test('an unavailable video shows what it is in place of the thumbnail', async () => {
+  const r = await renderManager(vids(3), { pageSize: 50, details: { [vids(3)[0]!]: { title: 'Deleted video', channelName: null, durationSec: null, available: false } } });
+  fireEvent.click(screen.getByRole('button', { name: /^Triage/ }));
+  const view = screen.getByRole('dialog', { name: 'Triage' });
+  expect(view.querySelector('[data-thumb]')!.textContent).toBe('Deleted video');
+  await act(() => r.c.idle());
+});
