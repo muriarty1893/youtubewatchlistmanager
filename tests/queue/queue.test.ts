@@ -1,6 +1,4 @@
 import { expect, test } from 'vitest';
-import type { Operation } from '../../src/app/types';
-import { KEYS } from '../../src/store/kv';
 import { ids, setupQueue } from './setup';
 
 test('remove 120 entries in batches of 50', async () => {
@@ -62,8 +60,9 @@ test('state is persisted', async () => {
   const { kv, queue, removeItems } = setupQueue(ids(10));
   const op = queue.enqueueRemove(removeItems(2), 'Remove 2 videos');
   await queue.idle();
-  const saved = await kv.get<Operation[]>(KEYS.queue);
-  expect(saved?.find((o) => o.id === op.id)?.status).toBe('done');
+  const next = setupQueue(ids(10), {}, kv);
+  await next.queue.resume();
+  expect(next.queue.operations().find((o) => o.id === op.id)?.status).toBe('done');
 });
 
 test('subscribe fires on progress', async () => {

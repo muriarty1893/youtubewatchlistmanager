@@ -32,7 +32,7 @@ export interface Queue {
     undoOf?: string,
   ): Operation;
   enqueueAdd(items: Array<{ videoId: string; title: string }>, label: string, undoOf?: string): Operation;
-  /** Newest first: unfinished operations plus the last finished ones. */
+  /** Newest first: unfinished operations plus the last finished ones. Immutable snapshots. */
   operations(): Operation[];
   subscribe(fn: () => void): () => void;
   onFinished(fn: (op: Operation) => void): () => void;
@@ -59,7 +59,10 @@ export function createQueue(d: QueueDeps): Queue {
 
   let ops: Operation[] = [];
   let running: Promise<void> | null = null;
-  let halted = false;
+  /** failed operations that stop the queue until they are retried or discarded */
+  const blocking = new Set<string>();
+  /** operations the user restarted while the queue is stopped: they run on their own */
+  const solo = new Set<string>();
   let writes = 0;
   let lastWriteAt = 0;
   let persisting: Promise<void> = Promise.resolve();
@@ -67,17 +70,44 @@ export function createQueue(d: QueueDeps): Queue {
   const finishedListeners = new Set<(op: Operation) => void>();
   const backedUp = new Set<string>();
 
+  // Snapshots: finished operations don't change, so their copies are reused and they are
+  // saved only when the finished list itself changes.
+  const snaps = new Map<string, Operation>();
+  /** finished operations changed since their last snapshot (e.g. discarded) */
+  const touched = new Set<string>();
+  let snapshot: Operation[] = [];
+  let savedFinished: Operation[] = [];
+
   function trim(): void {
     const finished = ops.filter(isTerminal);
     if (finished.length <= KEEP_FINISHED) return;
     const drop = new Set(finished.slice(KEEP_FINISHED).map((o) => o.id));
     ops = ops.filter((o) => !drop.has(o.id));
+    for (const id of drop) snaps.delete(id);
+  }
+
+  function persist(): void {
+    const active = snapshot.filter((o) => !isTerminal(o));
+    const finished = snapshot.filter(isTerminal);
+    const finishedChanged = finished.length !== savedFinished.length || finished.some((o, i) => o !== savedFinished[i]);
+    if (finishedChanged) savedFinished = finished;
+    persisting = persisting
+      .then(() => (finishedChanged ? d.kv.setMany({ [KEYS.queue]: active, [KEYS.queueFinished]: finished }) : d.kv.set(KEYS.queue, active)))
+      .catch(() => {});
   }
 
   function changed(): void {
     trim();
-    const snapshot = structuredClone(ops);
-    persisting = persisting.then(() => d.kv.set(KEYS.queue, snapshot)).catch(() => {});
+    snapshot = ops.map((o) => {
+      let s = snaps.get(o.id);
+      if (s === undefined || !isTerminal(o) || !isTerminal(s) || touched.has(o.id)) {
+        s = structuredClone(o);
+        snaps.set(o.id, s);
+      }
+      return s;
+    });
+    touched.clear();
+    persist();
     for (const fn of listeners) fn();
   }
 
@@ -87,6 +117,7 @@ export function createQueue(d: QueueDeps): Queue {
     if (done === op.items.length && op.error === null) op.status = 'done';
     // An error always leaves the op retryable, so the halted queue can be resumed.
     else if (op.error !== null || states.includes('failed')) op.status = done > 0 ? 'partial' : 'failed';
+    touched.add(op.id);
     changed();
     for (const fn of finishedListeners) fn(op);
   }
@@ -94,7 +125,7 @@ export function createQueue(d: QueueDeps): Queue {
   async function pace(): Promise<void> {
     if (writes > 0) {
       const wait = lastWriteAt + writeDelayMs - d.now();
-      await d.sleep(wait > 0 ? wait : writeDelayMs);
+      if (wait > 0) await d.sleep(wait);
     }
     writes++;
     lastWriteAt = d.now();
@@ -136,13 +167,16 @@ export function createQueue(d: QueueDeps): Queue {
     }
   }
 
-  /** Reload the list and settle each item of the batch by what is actually there. */
+  /**
+   * Reload the list and settle each item of the batch by what is actually there. If the
+   * reload fails, the items stay `sending`: nobody knows whether they applied, so they are
+   * checked again before anything is re-sent (see runOp).
+   */
   async function reconcile(op: Operation, batch: OpItem[]): Promise<BatchResult> {
     let entries: Entry[];
     try {
       entries = await d.reconcileList();
     } catch (e) {
-      for (const item of batch) item.state = 'queued';
       op.error = serializeError(e);
       return 'stop';
     }
@@ -253,6 +287,17 @@ export function createQueue(d: QueueDeps): Queue {
         return;
       }
     }
+    // Items whose earlier write was never settled: check them before sending anything.
+    const uncertain = op.items.filter((i) => i.state === 'sending');
+    if (uncertain.length > 0) {
+      await exclusive(() => reconcile(op, uncertain));
+      if (op.error !== null) {
+        finish(op);
+        return;
+      }
+      requeueNotApplied(uncertain);
+      changed();
+    }
     for (;;) {
       const batch = op.items.filter((i) => i.state === 'queued').slice(0, batchSize);
       if (batch.length === 0) break;
@@ -261,21 +306,42 @@ export function createQueue(d: QueueDeps): Queue {
     finish(op);
   }
 
-  function nextQueued(): Operation | undefined {
-    for (let i = ops.length - 1; i >= 0; i--) if (ops[i]!.status === 'queued') return ops[i];
+  /** Items found not applied when settling an earlier, unchecked write: safe to send. */
+  function requeueNotApplied(items: OpItem[]): void {
+    for (const item of items) {
+      if (item.state === 'failed') {
+        item.state = 'queued';
+        delete item.error;
+      }
+    }
+  }
+
+  /** Oldest queued operation allowed to run: while the queue is stopped, only restarted ones. */
+  function nextRunnable(): Operation | undefined {
+    for (let i = ops.length - 1; i >= 0; i--) {
+      const op = ops[i]!;
+      if (op.status === 'queued' && (blocking.size === 0 || solo.has(op.id))) return op;
+    }
     return undefined;
   }
 
+  /** The user restarted this operation: it runs now, even while others keep the queue stopped. */
+  function restart(op: Operation): void {
+    blocking.delete(op.id);
+    if (blocking.size > 0) solo.add(op.id);
+  }
+
   function kick(): void {
-    if (running !== null || halted || nextQueued() === undefined) return;
+    if (running !== null || nextRunnable() === undefined) return;
     // eslint-disable-next-line prefer-const
     let runner: Promise<void> | undefined;
     runner = (async () => {
       await Promise.resolve(); // let `running` be assigned before the body can finish
       try {
-        for (let op = nextQueued(); op !== undefined && !halted; op = nextQueued()) {
+        for (let op = nextRunnable(); op !== undefined; op = nextRunnable()) {
+          solo.delete(op.id);
           await runOp(op);
-          if (op.status !== 'done' || op.error !== null) halted = true;
+          if (op.status !== 'done' || op.error !== null) blocking.add(op.id);
         }
       } finally {
         if (running === runner) running = null;
@@ -327,7 +393,7 @@ export function createQueue(d: QueueDeps): Queue {
         undoOf,
       );
     },
-    operations: () => ops,
+    operations: () => snapshot,
     subscribe(fn) {
       listeners.add(fn);
       return () => listeners.delete(fn);
@@ -347,7 +413,7 @@ export function createQueue(d: QueueDeps): Queue {
       }
       op.status = 'queued';
       op.error = null;
-      halted = false;
+      restart(op);
       changed();
       kick();
     },
@@ -355,12 +421,13 @@ export function createQueue(d: QueueDeps): Queue {
       const op = find(opId);
       if (!op) return;
       for (const item of op.items) {
-        if (item.state === 'queued' || item.state === 'failed') {
+        if (item.state === 'queued' || item.state === 'sending' || item.state === 'failed') {
           item.state = 'failed';
           item.error ??= 'Discarded';
         }
       }
-      halted = false;
+      blocking.delete(op.id);
+      solo.delete(op.id);
       finish(op);
       kick();
     },
@@ -368,22 +435,40 @@ export function createQueue(d: QueueDeps): Queue {
       const op = find(opId);
       if (!op || op.status !== 'paused') return;
       op.status = 'queued';
-      halted = false;
+      restart(op);
       changed();
       kick();
     },
     async resume() {
-      ops = (await d.kv.get<Operation[]>(KEYS.queue)) ?? [];
+      const [active, finished] = await Promise.all([
+        d.kv.get<Operation[]>(KEYS.queue),
+        d.kv.get<Operation[]>(KEYS.queueFinished),
+      ]);
+      // An operation saved in both lists (closed between the two writes) is taken as finished.
+      const finishedIds = new Set((finished ?? []).map((o) => o.id));
+      ops = [...(active ?? []).filter((o) => !finishedIds.has(o.id)), ...(finished ?? [])].sort((a, b) => b.createdAt - a.createdAt);
       const unfinished = ops.filter((o) => !isTerminal(o));
-      if (unfinished.length === 0) return [];
-      const sending = unfinished.flatMap((o) => o.items.filter((i) => i.state === 'sending').map((i) => ({ o, i })));
-      if (sending.length > 0) {
-        const entries = await d.reconcileList();
-        for (const o of unfinished) settle(o, o.items.filter((i) => i.state === 'sending'), entries);
+      if (unfinished.length === 0) {
+        changed();
+        return [];
+      }
+      const uncertain = (o: Operation) => o.items.filter((i) => i.state === 'sending');
+      if (unfinished.some((o) => uncertain(o).length > 0)) {
+        try {
+          const entries = await d.reconcileList();
+          for (const o of unfinished) {
+            const items = uncertain(o);
+            settle(o, items, entries);
+            requeueNotApplied(items);
+          }
+        } catch (e) {
+          // Still unknown: continuing checks them first.
+          for (const o of unfinished) if (uncertain(o).length > 0) o.error = serializeError(e);
+        }
       }
       const paused: Operation[] = [];
       for (const o of unfinished) {
-        if (o.items.some((i) => i.state === 'queued')) {
+        if (o.items.some((i) => i.state === 'queued' || i.state === 'sending')) {
           o.status = 'paused';
           paused.push(o);
         } else {

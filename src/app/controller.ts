@@ -194,7 +194,7 @@ export function createController(d: ControllerDeps): Controller {
   });
 
   function syncFromQueue(): void {
-    const operations = structuredClone(queue.operations());
+    const operations = [...queue.operations()];
     const pending = new Set<string>();
     for (const op of operations) {
       if (op.kind !== 'remove' || (op.status !== 'queued' && op.status !== 'running')) continue;
