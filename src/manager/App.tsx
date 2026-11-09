@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
+import type { Entry } from '../youtube/types';
 import type { Transport } from '../youtube/transport';
 import { ActivityDrawer } from './ActivityDrawer';
 import classes from './App.module.css';
@@ -13,6 +14,7 @@ import { NoticeToast } from './NoticeToast';
 import { SelfTestModal } from './SelfTestModal';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
+import { TriageView } from './TriageView';
 import { useController } from './useController';
 import { useShortcuts } from './useShortcuts';
 import { VideoGrid } from './VideoGrid';
@@ -39,6 +41,8 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [selfTestOpen, setSelfTestOpen] = useState(false);
+  /** triage walks a fixed snapshot of what was on screen when it started */
+  const [triage, setTriage] = useState<Entry[] | null>(null);
 
   useEffect(() => rootRef.current?.focus(), []);
 
@@ -73,7 +77,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     requestRemove,
     requestUndo,
     searchRef,
-    blocked: confirm !== null || activityOpen || selfTestOpen,
+    blocked: confirm !== null || activityOpen || selfTestOpen || triage !== null,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -102,7 +106,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
         </aside>
         <main className={classes.main}>
           <Banners controller={controller} state={state} />
-          <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => {}} />
+          <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage(controller.visible())} />
           {view === 'grid' ? (
             <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
           ) : (
@@ -123,6 +127,17 @@ export function App({ controller, transport, initialRect }: AppProps) {
         onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
         onClear={() => controller.clearSelection()}
       />
+      {triage !== null && (
+        <TriageView
+          controller={controller}
+          entries={triage}
+          total={state.list?.totalCount ?? 0}
+          onExit={() => {
+            setTriage(null);
+            rootRef.current?.focus();
+          }}
+        />
+      )}
       <ActivityDrawer
         opened={activityOpen}
         onClose={() => {

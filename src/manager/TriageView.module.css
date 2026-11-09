@@ -1,0 +1,22 @@
+.layer { position: fixed; inset: 0; z-index: 200; display: flex; flex-direction: column; background: var(--wlm-bg); color: var(--wlm-text); outline: none; }
+.top { height: 58px; flex: none; display: flex; align-items: center; gap: 16px; padding: 0 20px; border-bottom: 1px solid var(--wlm-border); background: var(--wlm-rail); }
+.what { font-weight: 700; }
+.what span { margin-left: 8px; font-weight: 500; font-size: 13px; color: var(--wlm-text2); }
+.spacer { flex: 1; }
+.progress { width: 260px; display: grid; gap: 4px; }
+.progressText { display: flex; justify-content: space-between; font-size: 12px; color: var(--wlm-text2); font-variant-numeric: tabular-nums; }
+.body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 32px; padding: 32px 40px 20px; align-items: start; overflow: auto; }
+.thumb { position: relative; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: var(--wlm-raised); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.duration { position: absolute; right: 10px; bottom: 10px; padding: 2px 7px; border-radius: 4px; font-size: 13px; font-weight: 600; background: rgba(0, 0, 0, 0.78); }
+.bar { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--wlm-red); }
+.info { display: grid; gap: 14px; }
+.title { margin: 0; font-size: 22px; line-height: 1.3; letter-spacing: -0.01em; text-wrap: balance; }
+.facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.fact { border: 1px solid var(--wlm-border); border-radius: 8px; padding: 8px 10px; background: var(--wlm-card); }
+.fact small { display: block; color: var(--wlm-text3); font-size: 11px; }
+.fact b { font-size: 14px; font-variant-numeric: tabular-nums; }
+.actions { display: grid; gap: 8px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.foot { display: flex; align-items: center; gap: 18px; padding: 12px 40px 18px; font-size: 13px; color: var(--wlm-text2); }
+.end { flex: 1; display: grid; place-content: center; gap: 16px; text-align: center; }
