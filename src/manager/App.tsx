@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Transport } from '../youtube/transport';
+import { ActivityDrawer } from './ActivityDrawer';
 import classes from './App.module.css';
 import { Banners } from './Banners';
 import { BulkBar } from './BulkBar';
@@ -9,6 +10,7 @@ import { ConfirmModal } from './ConfirmModal';
 import { fmt } from './format';
 import { Header } from './Header';
 import { NoticeToast } from './NoticeToast';
+import { SelfTestModal } from './SelfTestModal';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
 import { useController } from './useController';
@@ -27,7 +29,7 @@ export interface AppProps {
 
 type Confirm = { kind: 'remove'; ids: string[] } | { kind: 'undo'; record: HistoryRecord };
 
-export function App({ controller, initialRect }: AppProps) {
+export function App({ controller, transport, initialRect }: AppProps) {
   const state = useController(controller);
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -35,6 +37,8 @@ export function App({ controller, initialRect }: AppProps) {
   const [view, setView] = useState<ViewMode>('grid');
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [selfTestOpen, setSelfTestOpen] = useState(false);
 
   useEffect(() => rootRef.current?.focus(), []);
 
@@ -69,7 +73,7 @@ export function App({ controller, initialRect }: AppProps) {
     requestRemove,
     requestUndo,
     searchRef,
-    blocked: confirm !== null,
+    blocked: confirm !== null || activityOpen || selfTestOpen,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -91,7 +95,7 @@ export function App({ controller, initialRect }: AppProps) {
 
   return (
     <div className={classes.app} ref={rootRef} tabIndex={0} onKeyDown={onKeyDown} data-app>
-      <Header controller={controller} state={state} onActivity={() => {}} searchRef={searchRef} />
+      <Header controller={controller} state={state} onActivity={() => setActivityOpen((o) => !o)} searchRef={searchRef} />
       <div className={classes.body}>
         <aside className={classes.sidebar} aria-label="Sidebar">
           <Sidebar controller={controller} state={state} />
@@ -119,6 +123,18 @@ export function App({ controller, initialRect }: AppProps) {
         onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
         onClear={() => controller.clearSelection()}
       />
+      <ActivityDrawer
+        opened={activityOpen}
+        onClose={() => {
+          setActivityOpen(false);
+          rootRef.current?.focus();
+        }}
+        controller={controller}
+        state={state}
+        onUndo={requestUndo}
+        onRunSelfTest={transport ? () => setSelfTestOpen(true) : undefined}
+      />
+      {transport && <SelfTestModal opened={selfTestOpen} onClose={() => setSelfTestOpen(false)} transport={transport} controller={controller} />}
       <ConfirmModal
         opened={confirm !== null}
         title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}
