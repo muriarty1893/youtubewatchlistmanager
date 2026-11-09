@@ -129,3 +129,14 @@ test('findAll returns every matching object, depth-first', () => {
   const json = { a: [{ k: 1 }, { b: { k: 2 } }], k: 0 };
   expect(findAll(json, (o) => 'k' in o && typeof o.k === 'number' && o.k > 0).map((o) => o.k)).toEqual([1, 2]);
 });
+
+test('a page with only an error alert reads as "not found", in any language', async () => {
+  const { transport } = fakeTransport([
+    ok({ alerts: [{ alertRenderer: { type: 'ERROR', text: runs('Oynatma listesi mevcut değil.') } }], topbar: {}, microformat: {} }),
+  ]);
+  await expect(createPlaylistProbe(transport).read('PLnew')).rejects.toMatchObject({
+    name: 'Rejected',
+    message: 'YouTube: Oynatma listesi mevcut değil.',
+    details: { notFound: true },
+  });
+});

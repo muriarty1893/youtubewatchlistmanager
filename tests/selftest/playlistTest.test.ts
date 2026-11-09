@@ -123,7 +123,8 @@ test('an id that turns out not to be the test playlist is never written to', asy
 });
 
 test('a rate-limited read after delete is not proof it was deleted', async () => {
-  const { st, report } = await run({ failOn: [11, 12, 13].map((call) => ({ method: 'read' as const, call, error: limited() })) });
+  // every read after the delete is rate-limited: nothing can be confirmed
+  const { st, report } = await run({ failOn: Array.from({ length: 40 }, (_, i) => ({ method: 'read' as const, call: 11 + i, error: limited() })) });
   expect(st.delete).toBe('fail');
   expect(st.cleanup).toBe('fail');
   expect(report.leftoverPlaylist).not.toBeNull();
@@ -145,4 +146,32 @@ test('when the playlist’s videos can’t be seen, the duplicate check is skipp
   const { st, report } = await run({ hideEntries: true });
   expect(st['add-duplicate']).toBe('skip');
   expect(report.findings.duplicateAdds).toBeUndefined();
+});
+
+test('a new playlist that takes a moment to appear is waited for', async () => {
+  const { st, fake, report } = await run({ newInvisibleFor: 3 });
+  for (const name of ['verify', 'read-back', ...WRITE_STEPS]) expect([name, st[name]]).toEqual([name, 'pass']);
+  expect(fake.playlists.size).toBe(0);
+  expect(report.leftoverPlaylist).toBeNull();
+});
+
+test('reads after a change are retried until YouTube shows it', async () => {
+  const { st } = await run({ editLagReads: 2 });
+  for (const name of ['read-back', 'add-one', 'add-batch', 'move-before', 'move-after', 'add-duplicate', 'remove-one', 'rename', 'delete']) {
+    expect([name, st[name]]).toEqual([name, 'pass']);
+  }
+});
+
+test('a deleted playlist still listed for a moment is waited for', async () => {
+  const { st, report } = await run({ deletedListedFor: 2 });
+  expect(st.delete).toBe('pass');
+  expect(report.leftoverPlaylist).toBeNull();
+});
+
+test('a created playlist that never becomes readable is deleted by its id, and reported as a possible leftover', async () => {
+  const { fake, st, report } = await run({ newInvisibleFor: 1000 });
+  expect(st.verify).toBe('fail');
+  expect(fake.calls.filter((c) => c === 'edit')).toEqual([]); // nothing written to it
+  expect(fake.calls).toContain('deletePlaylist'); // but its own id is cleaned up
+  expect(report.leftoverPlaylist).toMatchObject({ title: TEST_PLAYLIST_TITLE });
 });

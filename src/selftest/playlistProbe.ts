@@ -148,7 +148,15 @@ export function createPlaylistProbe(t: Transport, hooks: ApiHooks = {}): Playlis
           return { header: { ...header, count: page.totalCount ?? header.count }, entries: page.entries };
         } catch {
           // an empty playlist has no list part; only a page with neither a header nor a list is a changed format
-          if (header.title === null && header.count === null) throw formatChanged(`VL${playlistId}`, 'neither a playlist header nor a list');
+          if (header.title === null && header.count === null) {
+            // YouTube's "this playlist does not exist" page: an error alert and nothing else (any language)
+            const alert = findAll(at(json, ['alerts']), (o) => isObj(o.alertRenderer) && o.alertRenderer.type === 'ERROR')[0];
+            if (alert) {
+              const text = textOf((alert.alertRenderer as Obj).text) ?? 'playlist not found';
+              throw new WlmError('Rejected', `YouTube: ${text}`, { status: 200, notFound: true, playlistId });
+            }
+            throw formatChanged(`VL${playlistId}`, 'neither a playlist header nor a list');
+          }
           return { header, entries: [] };
         }
       }),

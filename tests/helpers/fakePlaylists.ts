@@ -22,6 +22,12 @@ export interface FakePlaylistOptions {
   hideEntries?: boolean;
   /** listings keep showing deleted playlists */
   staleListings?: boolean;
+  /** a new playlist reads as "not found" (and is missing from listings) for this many reads/listings */
+  newInvisibleFor?: number;
+  /** after an edit, this many reads still show the playlist as it was */
+  editLagReads?: number;
+  /** listings keep showing a deleted playlist for this many more listings */
+  deletedListedFor?: number;
 }
 
 /** In-memory YouTube playlists for testing the playlist test. */
@@ -47,8 +53,19 @@ export class FakePlaylists implements PlaylistProbe {
   private list(which: 'library' | 'saveDialog'): PlaylistSummary[] {
     const ok = this.o.listings ?? 'both';
     if (ok === 'none' || (ok !== 'both' && ok !== which)) throw new WlmError('Rejected', `fake: ${which} listing unavailable`, { status: 400 });
-    const all = this.o.staleListings ? [...this.playlists, ...this.gone] : [...this.playlists];
-    return all.map(([id, p]) => ({ id, title: p.title, privacy: p.privacy, containsVideo: null }));
+    const lingering = [...this.gone].filter(([id]) => {
+      const left = this.deletedListedLeft.get(id) ?? 0;
+      if (left > 0) this.deletedListedLeft.set(id, left - 1);
+      return left > 0;
+    });
+    const all = this.o.staleListings ? [...this.playlists, ...this.gone] : [...this.playlists, ...lingering];
+    return all
+      .filter(([id]) => {
+        const left = this.invisible.get(id) ?? 0;
+        if (left > 0) this.invisible.set(id, left - 1);
+        return left === 0;
+      })
+      .map(([id, p]) => ({ id, title: p.title, privacy: p.privacy, containsVideo: null }));
   }
 
   async listViaLibrary() {
@@ -61,17 +78,25 @@ export class FakePlaylists implements PlaylistProbe {
   }
   readonly createdVideoIds: string[][] = [];
   private gone = new Map<string, Pl>();
+  private invisible = new Map<string, number>();
+  private snapshot = new Map<string, { left: number; pl: Pl }>();
+  private deletedListedLeft = new Map<string, number>();
+  private notFound(id: string) {
+    return new WlmError('Rejected', 'YouTube: Oynatma listesi mevcut değil.', { status: 200, notFound: true, playlistId: id });
+  }
   async create(title: string, videoIds: string[]) {
     this.hit('create');
     this.createdVideoIds.push([...videoIds]);
     const id = `PLfake${this.nextId++}`;
     this.playlists.set(id, { title, description: '', privacy: 'PRIVATE', entries: videoIds.map((videoId) => ({ entryId: `e${this.nextEntry++}`, videoId })) });
+    if (this.o.newInvisibleFor) this.invisible.set(id, this.o.newInvisibleFor);
     return { id: this.o.createNoId ? null : (this.o.createReturnsId ?? id) };
   }
   async edit(playlistId: string, actions: Array<Record<string, string>>): Promise<EditOutcome> {
     this.hit('edit');
     const p = this.playlists.get(playlistId);
     if (!p) throw new WlmError('Rejected', 'fake: no such playlist', { status: 400 });
+    if (this.o.editLagReads) this.snapshot.set(playlistId, { left: this.o.editLagReads, pl: structuredClone(p) });
     const added: Record<string, string> = {};
     for (const a of actions) {
       const at = (entryId: string | undefined) => p.entries.findIndex((e) => e.entryId === entryId);
@@ -107,8 +132,19 @@ export class FakePlaylists implements PlaylistProbe {
   }
   async read(playlistId: string): Promise<{ header: PlaylistHeader; entries: Entry[] }> {
     this.hit('read');
-    const p = this.playlists.get(playlistId);
-    if (!p) throw new WlmError('RequestFailed', 'fake: playlist not found', { status: 404 });
+    const left = this.invisible.get(playlistId) ?? 0;
+    if (left > 0) {
+      this.invisible.set(playlistId, left - 1);
+      throw this.notFound(playlistId);
+    }
+    const live = this.playlists.get(playlistId);
+    if (!live) throw this.notFound(playlistId);
+    const snap = this.snapshot.get(playlistId);
+    let p = live;
+    if (snap && snap.left > 0) {
+      snap.left--;
+      p = snap.pl;
+    }
     const entries = p.entries.map((e, position) => ({
       entryId: e.entryId, videoId: e.videoId, position, title: e.videoId, channelName: null, channelId: null,
       durationSec: null, publishedText: null, progressPct: null, thumbnailUrl: null, isShort: false, available: true,
@@ -121,6 +157,7 @@ export class FakePlaylists implements PlaylistProbe {
     if (!this.o.deleteDoesNothing && p) {
       this.gone.set(playlistId, p);
       this.playlists.delete(playlistId);
+      if (this.o.deletedListedFor) this.deletedListedLeft.set(playlistId, this.o.deletedListedFor);
     }
     return { status: 'STATUS_SUCCEEDED' };
   }
