@@ -1,12 +1,11 @@
-import { Text } from '@mantine/core';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Controller } from '../app/controller';
-import { fmt } from './format';
 import { useController } from './useController';
 import type { Transport } from '../youtube/transport';
 import classes from './App.module.css';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
+import { Toolbar, type ViewMode } from './Toolbar';
 
 export interface AppProps {
   controller: Controller;
@@ -20,6 +19,7 @@ export function App({ controller }: AppProps) {
   const state = useController(controller);
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = controller.visible();
+  const [view, setView] = useState<ViewMode>('grid');
   return (
     <div className={classes.app}>
       <Header controller={controller} state={state} onActivity={() => {}} searchRef={searchRef} />
@@ -28,9 +28,7 @@ export function App({ controller }: AppProps) {
           <Sidebar controller={controller} state={state} />
         </aside>
         <main className={classes.main}>
-          <Text p="lg" c="dimmed">
-            {`${fmt(entries.length)} videos`}
-          </Text>
+          <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => {}} />
         </main>
       </div>
     </div>
