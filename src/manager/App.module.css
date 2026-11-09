@@ -1,4 +1,4 @@
-.app { position: fixed; inset: 0; display: flex; flex-direction: column; background: var(--wlm-bg); color: var(--wlm-text); }
+.app { position: fixed; inset: 0; outline: none; display: flex; flex-direction: column; background: var(--wlm-bg); color: var(--wlm-text); }
 .body { flex: 1; display: flex; min-height: 0; }
 .sidebar { width: 252px; flex: none; background: var(--wlm-rail); border-right: 1px solid var(--wlm-border); overflow: auto; overscroll-behavior: contain; }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }

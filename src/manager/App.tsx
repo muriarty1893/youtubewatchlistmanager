@@ -1,11 +1,15 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Controller } from '../app/controller';
-import { useController } from './useController';
+import type { HistoryRecord } from '../app/types';
 import type { Transport } from '../youtube/transport';
 import classes from './App.module.css';
+import { ConfirmModal } from './ConfirmModal';
+import { fmt } from './format';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
+import { useController } from './useController';
+import { useShortcuts } from './useShortcuts';
 import { VideoGrid } from './VideoGrid';
 import { VideoList } from './VideoList';
 
@@ -17,16 +21,66 @@ export interface AppProps {
   initialRect?: { width: number; height: number } | undefined;
 }
 
+type Confirm = { kind: 'remove'; ids: string[] } | { kind: 'undo'; record: HistoryRecord };
+
 export function App({ controller, initialRect }: AppProps) {
   const state = useController(controller);
+  const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = controller.visible();
   const [view, setView] = useState<ViewMode>('grid');
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<Confirm | null>(null);
+
+  useEffect(() => rootRef.current?.focus(), []);
+
+  const requestRemove = (ids: string[]) => {
+    if (ids.length === 0) return;
+    if (ids.length === 1) controller.remove(ids);
+    else setConfirm({ kind: 'remove', ids });
+  };
+
+  /** Undoing an add removes videos again: more than one asks first, like any bulk removal. */
+  const requestUndo = (opId?: string) => {
+    const target = controller.undoTarget(opId);
+    if (target === null) {
+      controller.undo(opId);
+      return;
+    }
+    if (target.kind === 'add' && target.items.length > 1) setConfirm({ kind: 'undo', record: target });
+    else controller.undo(target.opId);
+  };
+
+  const closeConfirm = () => {
+    setConfirm(null);
+    rootRef.current?.focus();
+  };
+
+  const { onKeyDown, resetExtend } = useShortcuts({
+    controller,
+    state,
+    entries,
+    focusedId,
+    setFocusedId,
+    requestRemove,
+    requestUndo,
+    searchRef,
+    blocked: confirm !== null,
+  });
+
   /** a click moves the keyboard focus to that card or row */
-  const focusRow = useCallback((entryId: string) => setFocusedId(entryId), []);
+  const focusRow = useCallback(
+    (entryId: string) => {
+      resetExtend();
+      setFocusedId(entryId);
+    },
+    [resetExtend],
+  );
+
+  const confirmCount = confirm === null ? 0 : confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length;
+
   return (
-    <div className={classes.app}>
+    <div className={classes.app} ref={rootRef} tabIndex={0} onKeyDown={onKeyDown} data-app>
       <Header controller={controller} state={state} onActivity={() => {}} searchRef={searchRef} />
       <div className={classes.body}>
         <aside className={classes.sidebar} aria-label="Sidebar">
@@ -41,6 +95,22 @@ export function App({ controller, initialRect }: AppProps) {
           )}
         </main>
       </div>
+      <ConfirmModal
+        opened={confirm !== null}
+        title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}
+        body={
+          confirm?.kind === 'undo'
+            ? `This undoes “${confirm.record.label}”. A backup of your list is saved first.`
+            : 'A backup of your list is saved first.'
+        }
+        confirmLabel="Remove"
+        onConfirm={() => {
+          if (confirm?.kind === 'remove') controller.remove(confirm.ids);
+          else if (confirm?.kind === 'undo') controller.undo(confirm.record.opId);
+          closeConfirm();
+        }}
+        onCancel={closeConfirm}
+      />
     </div>
   );
 }
