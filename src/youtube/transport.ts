@@ -16,7 +16,7 @@ export interface YtConfig {
   visitorData: string | null;
 }
 
-export type Endpoint = 'browse' | 'browse/edit_playlist';
+export type Endpoint = 'browse' | 'browse/edit_playlist' | 'playlist/create' | 'playlist/delete' | 'playlist/get_add_to_playlist';
 
 export interface TransportResponse {
   httpStatus: number;

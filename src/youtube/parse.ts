@@ -6,9 +6,9 @@ import type { EditOutcome, Entry, ParsedPage } from './types';
 
 type Obj = Record<string, unknown>;
 
-const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-function at(root: unknown, path: ReadonlyArray<string | number>): unknown {
+export function at(root: unknown, path: ReadonlyArray<string | number>): unknown {
   let cur: unknown = root;
   for (const key of path) {
     if (typeof key === 'number') {
@@ -23,7 +23,7 @@ function at(root: unknown, path: ReadonlyArray<string | number>): unknown {
 }
 
 /** Text of a YouTube text node: `runs` joined, `simpleText`, or view-model `content`. */
-function textOf(node: unknown): string | null {
+export function textOf(node: unknown): string | null {
   if (!isObj(node)) return null;
   if (typeof node.simpleText === 'string') return node.simpleText;
   if (Array.isArray(node.runs)) {
