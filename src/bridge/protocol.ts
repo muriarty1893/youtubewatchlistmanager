@@ -39,3 +39,16 @@ export function windowPort(win: Window): MessagePortLike {
     },
   };
 }
+
+/** A port over a real MessagePort (the host ↔ app iframe channel). */
+export function messagePortAdapter(port: MessagePort): MessagePortLike {
+  port.start();
+  return {
+    post: (msg) => port.postMessage(msg),
+    subscribe(h) {
+      const listener = (e: MessageEvent) => h(e.data);
+      port.addEventListener('message', listener);
+      return () => port.removeEventListener('message', listener);
+    },
+  };
+}
