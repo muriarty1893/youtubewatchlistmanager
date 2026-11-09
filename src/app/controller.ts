@@ -36,6 +36,8 @@ export interface AppState {
   backups: Backup[];
   paused: Operation[];
   notice: string | null;
+  /** YouTube's last answer said the user is logged out; cleared by the next successful read */
+  loggedOut: boolean;
 }
 
 export interface AddResult {
@@ -71,6 +73,8 @@ export interface Controller {
   dismissNotice(): void;
   /** Resolves when no queue work or follow-up bookkeeping is pending. */
   idle(): Promise<void>;
+  /** Runs fn while no queue batch or list load runs (for writes outside the queue: the connection test). */
+  runExclusive<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 export interface ControllerDeps {
@@ -83,8 +87,26 @@ export interface ControllerDeps {
   pollIntervalMs?: number;
 }
 
-const plural = (n: number, word: string) => `${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`;
+const num = (n: number) => n.toLocaleString('en-US');
+const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 const isDone = (state: string) => state === 'confirmed' || state === 'already';
+
+/** "Removed 2 of 3 — confirmed by YouTube · 1 already gone": what YouTube confirmed, said apart from what needed nothing. */
+function outcomeMessage(op: Operation, verb: string, alreadyText: string): string {
+  const confirmed = op.items.filter((i) => i.state === 'confirmed').length;
+  const already = op.items.filter((i) => i.state === 'already').length;
+  const total = op.items.length;
+  const failed = total - confirmed - already;
+  const outcome = op.items.some((i) => i.error === 'Discarded')
+    ? 'the rest were discarded'
+    : failed > 0
+      ? `${num(failed)} failed (Retry)`
+      : confirmed > 0
+        ? 'confirmed by YouTube'
+        : null;
+  const notes = [outcome, already > 0 ? `${num(already)} ${alreadyText}` : null].filter((n) => n !== null);
+  return `${verb} ${num(confirmed)} of ${num(total)}${notes.length > 0 ? ` — ${notes.join(' · ')}` : ''}`;
+}
 
 export function createController(d: ControllerDeps): Controller {
   const sync = createSync({ api: d.api, kv: d.kv, now: d.now, sleep: d.sleep });
@@ -120,6 +142,7 @@ export function createController(d: ControllerDeps): Controller {
     backups: [],
     paused: [],
     notice: null,
+    loggedOut: false,
   };
 
   function set(patch: Partial<AppState>): void {
@@ -132,8 +155,22 @@ export function createController(d: ControllerDeps): Controller {
     work = work.then(fn).catch((e: unknown) => set({ notice: `Something went wrong: ${serializeError(e).message}` }));
   }
 
+  /** Never throws: a failed save is reported, the order in memory stays as it is. */
   async function saveOrder(order: string[]): Promise<void> {
-    await d.kv.set(KEYS.order, order);
+    try {
+      await d.kv.set(KEYS.order, order);
+    } catch (e) {
+      set({ notice: `Couldn't save your custom order: ${serializeError(e).message}` });
+    }
+  }
+
+  /** Any answer from YouTube tells whether the user is logged in. null: a successful read. */
+  function noteAuth(errorName: string | null): void {
+    if (errorName === null) {
+      if (state.loggedOut) set({ loggedOut: false });
+    } else if (errorName === 'NotLoggedIn' && !state.loggedOut) {
+      set({ loggedOut: true });
+    }
   }
 
   async function saveList(list: CachedList): Promise<void> {
@@ -158,12 +195,14 @@ export function createController(d: ControllerDeps): Controller {
     set({ sync: { phase: 'loading', loaded: 0, total: state.list?.totalCount ?? 0, error: null } });
     try {
       const r = await sync.fullRefresh((loaded, total) => set({ sync: { phase: 'loading', loaded, total, error: null } }));
+      noteAuth(null);
       applyList(r.list);
       if (!opts.quiet && r.removedElsewhere.length > 0) {
         set({ notice: `${plural(r.removedElsewhere.length, 'video')} ${r.removedElsewhere.length === 1 ? 'was' : 'were'} removed elsewhere` });
       }
       set({ sync: { phase: 'idle', loaded: r.list.entries.length, total: r.list.totalCount, error: null } });
     } catch (e) {
+      noteAuth(serializeError(e).name);
       set({ sync: { ...state.sync, phase: 'error', error: serializeError(e) } });
       throw e;
     }
@@ -203,7 +242,12 @@ export function createController(d: ControllerDeps): Controller {
     set({ operations, pendingRemoval: pending });
   }
   queue.subscribe(syncFromQueue);
-  queue.onFinished((op) => later(() => finished(structuredClone(op))));
+  queue.onFinished((op) => {
+    // done: YouTube took the writes, so the user is logged in (a discard is never 'done')
+    if (op.status === 'done') noteAuth(null);
+    else if (op.error !== null) noteAuth(op.error.name);
+    later(() => finished(structuredClone(op)));
+  });
 
   async function finished(op: Operation): Promise<void> {
     if (op.undoOf !== null) undoing.delete(op.undoOf);
@@ -214,7 +258,6 @@ export function createController(d: ControllerDeps): Controller {
 
   async function finishedRemove(op: Operation): Promise<void> {
     const done = op.items.filter((i) => isDone(i.state));
-    const total = op.items.length;
     if (state.list !== null) {
       const gone = new Set(done.map((i) => i.entryId));
       const entries = state.list.entries.filter((e) => !gone.has(e.entryId));
@@ -224,13 +267,15 @@ export function createController(d: ControllerDeps): Controller {
         entries: entries.map((e, i) => ({ ...e, position: i })),
         totalCount: state.list.totalCount - removedNow,
       };
-      if (op.undoOf === null && done.length > 0) {
+      // Only what this removal did can be undone: videos already gone were removed elsewhere.
+      const removed = op.items.filter((i) => i.state === 'confirmed');
+      if (op.undoOf === null && removed.length > 0) {
         await history.record({
           opId: op.id,
           kind: 'remove',
           at: d.now(),
           label: op.label,
-          items: done.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: i.customIndex ?? null })),
+          items: removed.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: i.customIndex ?? null })),
           orderBefore: null,
         });
       }
@@ -238,16 +283,7 @@ export function createController(d: ControllerDeps): Controller {
       await saveList(list);
     }
     if (op.undoOf !== null && op.status === 'done') await history.markUndone(op.undoOf);
-    const failed = total - done.length;
-    const verb = op.undoOf !== null ? 'Undo: removed' : 'Removed';
-    const discarded = op.items.some((i) => i.error === 'Discarded');
-    set({
-      notice: discarded
-        ? `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — the rest were discarded`
-        : failed === 0
-          ? `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — confirmed by YouTube`
-          : `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — ${failed.toLocaleString('en-US')} failed (Retry)`,
-    });
+    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: removed' : 'Removed', 'already gone') });
   }
 
   /** New videos land at the top: one first-page read brings their details in. Runs exclusively. */
@@ -280,7 +316,6 @@ export function createController(d: ControllerDeps): Controller {
 
   async function finishedAdd(op: Operation): Promise<void> {
     const done = op.items.filter((i) => isDone(i.state));
-    const total = op.items.length;
     const doneIds = new Set(done.map((i) => i.videoId));
 
     let orderOverride: string[] | undefined;
@@ -300,24 +335,19 @@ export function createController(d: ControllerDeps): Controller {
     // New videos land at the top: one first-page read brings their details in.
     if (state.list !== null && done.length > 0) await exclusive(() => mergeAdded(doneIds, orderOverride));
 
-    if (op.undoOf === null && done.length > 0) {
+    // Videos that were already there were added elsewhere: undoing this add leaves them.
+    const added = op.items.filter((i) => i.state === 'confirmed');
+    if (op.undoOf === null && added.length > 0) {
       await history.record({
         opId: op.id,
         kind: 'add',
         at: d.now(),
         label: op.label,
-        items: done.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: null })),
+        items: added.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: null })),
         orderBefore: null,
       });
     }
-    const failed = total - done.length;
-    const verb = op.undoOf !== null ? 'Undo: restored' : 'Added';
-    set({
-      notice:
-        failed === 0
-          ? `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — confirmed by YouTube`
-          : `${verb} ${done.length.toLocaleString('en-US')} of ${total.toLocaleString('en-US')} — ${failed.toLocaleString('en-US')} failed (Retry)`,
-    });
+    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: restored' : 'Added', 'already in Watch Later') });
   }
 
   let memo: { list: CachedList | null; query: ViewQuery; order: string[]; out: Entry[] } | null = null;
@@ -338,6 +368,7 @@ export function createController(d: ControllerDeps): Controller {
         await exclusive(async () => {
           if (!force && state.list !== null) {
             if ((await sync.quickCheck(state.list)) === 'unchanged') {
+              noteAuth(null);
               const list = { ...state.list, syncedAt: d.now() };
               set({ list, sync: { phase: 'idle', loaded: list.entries.length, total: list.totalCount, error: null } });
               await saveList(list);
@@ -347,6 +378,7 @@ export function createController(d: ControllerDeps): Controller {
           await loadFull();
         });
       } catch (e) {
+        noteAuth(serializeError(e).name);
         set({ sync: { ...state.sync, phase: 'error', error: serializeError(e) } });
       } finally {
         refreshing = null;
@@ -356,6 +388,19 @@ export function createController(d: ControllerDeps): Controller {
   }
 
   const busy = () => queue.operations().some((o) => o.status === 'queued' || o.status === 'running');
+
+  /** Watch Later's size once everything waiting in the queue has run (paused removals may never run). */
+  function projectedCount(): number {
+    let n = state.list?.totalCount ?? 0;
+    for (const op of queue.operations()) {
+      const willRun = op.status === 'queued' || op.status === 'running' || (op.kind === 'add' && op.status === 'paused');
+      if (!willRun) continue;
+      // confirmed items aren't in the list yet either: it's updated when the operation ends
+      const pending = op.items.filter((i) => i.state === 'queued' || i.state === 'sending' || i.state === 'confirmed').length;
+      n += op.kind === 'add' ? pending : -pending;
+    }
+    return n;
+  }
 
   function undoTarget(opId?: string): HistoryRecord | null {
     if (opId !== undefined) return state.history.find((r) => r.opId === opId && !r.undone) ?? null;
@@ -393,7 +438,8 @@ export function createController(d: ControllerDeps): Controller {
     refresh,
 
     async refreshIfStale(maxAgeMs = 300_000) {
-      if (state.list === null || d.now() - state.list.syncedAt > maxAgeMs) await refresh(false);
+      // while logged out, any visit to the tab checks again: the user may have just logged in
+      if (state.list === null || state.loggedOut || d.now() - state.list.syncedAt > maxAgeMs) await refresh(false);
     },
 
     setQuery(patch) {
@@ -441,7 +487,7 @@ export function createController(d: ControllerDeps): Controller {
       }
       const queued = ids.filter((id) => !present.has(id));
       const alreadyPresent = ids.filter((id) => present.has(id));
-      const overCapacity = state.list !== null && state.list.totalCount + queued.length > WL_CAP;
+      const overCapacity = state.list !== null && projectedCount() + queued.length > WL_CAP;
       if (overCapacity) return { queued: [], alreadyPresent, notYouTube, overCapacity };
       if (queued.length > 0) {
         queue.enqueueAdd(queued.map((videoId) => ({ videoId, title: videoId })), `Add ${plural(queued.length, 'video')}`);
@@ -485,6 +531,10 @@ export function createController(d: ControllerDeps): Controller {
         const present = new Set(list.map((e) => e.videoId));
         const toAdd = rec.items.filter((i) => !present.has(i.videoId));
         if (toAdd.length === 0) return nothing();
+        if (projectedCount() + toAdd.length > WL_CAP) {
+          set({ notice: `Undo would take Watch Later over ${num(WL_CAP)} videos — nothing re-added.` });
+          return;
+        }
         undoing.add(rec.opId);
         queue.enqueueAdd(toAdd.map((i) => ({ videoId: i.videoId, title: i.title })), `Undo: re-add ${plural(toAdd.length, 'video')}`, rec.opId);
         return;
@@ -539,5 +589,7 @@ export function createController(d: ControllerDeps): Controller {
         if (w === work) return;
       }
     },
+
+    runExclusive: (fn) => exclusive(fn),
   };
 }

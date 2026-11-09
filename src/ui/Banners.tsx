@@ -3,12 +3,10 @@ import { progressOf } from './ActivityPanel';
 import { fmt } from './format';
 
 export function Banners({ controller, state }: { controller: Controller; state: AppState }) {
-  const loggedOut =
-    state.sync.error?.name === 'NotLoggedIn' || state.operations.some((o) => o.error?.name === 'NotLoggedIn' && o.status !== 'done');
   const paused = state.paused[0];
   return (
     <>
-      {loggedOut && (
+      {state.loggedOut && (
         <div className="banner error">
           <span>You're logged out of YouTube in Brave.</span>
         </div>
