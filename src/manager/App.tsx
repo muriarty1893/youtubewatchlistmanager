@@ -7,6 +7,7 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
 import { VideoGrid } from './VideoGrid';
+import { VideoList } from './VideoList';
 
 export interface AppProps {
   controller: Controller;
@@ -33,7 +34,11 @@ export function App({ controller, initialRect }: AppProps) {
         </aside>
         <main className={classes.main}>
           <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => {}} />
-          <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
+          {view === 'grid' ? (
+            <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
+          ) : (
+            <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
+          )}
         </main>
       </div>
     </div>
