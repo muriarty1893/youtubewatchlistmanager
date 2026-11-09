@@ -1,4 +1,4 @@
-import { Button, Kbd, Progress, Text } from '@mantine/core';
+import { Button, Kbd, Progress, Text, type ButtonProps } from '@mantine/core';
 import { IconArrowLeft, IconCheck, IconExternalLink, IconTrash } from '@tabler/icons-react';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { Controller } from '../app/controller';
@@ -9,9 +9,9 @@ import classes from './TriageView.module.css';
 /** removals go out in batches of this size, and when triage ends */
 const BATCH = 10;
 
-function Action({ children, kbd, ...props }: { children: ReactNode; kbd: string } & React.ComponentProps<typeof Button>) {
+function Action({ children, kbd, onClick, ...props }: ButtonProps & { children: ReactNode; kbd: string; onClick: () => void }) {
   return (
-    <Button size="md" justify="space-between" rightSection={<Kbd size="xs">{kbd}</Kbd>} {...props}>
+    <Button size="md" justify="space-between" rightSection={<Kbd size="xs">{kbd}</Kbd>} onClick={onClick} {...props}>
       {children}
     </Button>
   );
