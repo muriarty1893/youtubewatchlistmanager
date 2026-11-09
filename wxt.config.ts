@@ -8,5 +8,7 @@ export default defineConfig({
     permissions: ['scripting', 'storage', 'unlimitedStorage'],
     host_permissions: ['https://www.youtube.com/*'],
     action: { default_title: 'Open Watch Later Manager' },
+    // The app runs as an extension page framed over the manager tab (see src/host/startHost.ts).
+    web_accessible_resources: [{ resources: ['app.html', 'chunks/*', 'assets/*'], matches: ['https://www.youtube.com/*'] }],
   },
 });

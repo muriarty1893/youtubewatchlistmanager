@@ -1,0 +1,5 @@
+.header { height: 58px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 18px; border-bottom: 1px solid var(--wlm-border); background: var(--wlm-rail); }
+.brand { display: flex; align-items: center; gap: 10px; min-width: 150px; font-weight: 700; font-size: 15px; }
+.spacer { flex: 1; }
+.meter { width: 160px; display: grid; gap: 4px; }
+.sync { display: flex; align-items: center; gap: 6px; min-width: 170px; }

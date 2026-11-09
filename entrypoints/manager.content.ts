@@ -14,8 +14,7 @@ export default defineContentScript({
     startHost({
       win: window,
       doc: document,
-      // WXT types getURL with the generated public paths; app.html joins them in Task 4 (cast removed there)
-      appUrl: (browser.runtime.getURL as (path: string) => string)('/app.html'),
+      appUrl: browser.runtime.getURL('/app.html'),
       appOrigin: new URL(browser.runtime.getURL('/')).origin,
       connectUpstream: () => connectBridge(windowPort(window)),
     });
