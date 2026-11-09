@@ -94,6 +94,9 @@ export function isFiltered(q: ViewQuery): boolean {
 
 type Key = number | string | null;
 
+/** One Turkish collator for every comparison: `localeCompare(…, 'tr')` builds one per call. */
+const collator = new Intl.Collator('tr');
+
 function sortKeyOf(q: ViewQuery, customIndex: Map<string, number>): (e: Entry) => Key {
   switch (q.sort) {
     case 'youtube':
@@ -138,7 +141,7 @@ export function applyView(entries: Entry[], q: ViewQuery, customOrder: string[])
       if (a.k === b.k) return a.e.position - b.e.position;
       return a.k === null ? 1 : -1; // nulls always last
     }
-    const c = typeof a.k === 'string' ? a.k.localeCompare(b.k as string, 'tr') : a.k - (b.k as number);
+    const c = typeof a.k === 'string' ? collator.compare(a.k, b.k as string) : a.k - (b.k as number);
     return c !== 0 ? c * dir : a.e.position - b.e.position;
   });
   return keyed.map((x) => x.e);
@@ -149,5 +152,5 @@ export function channelCounts(entries: Entry[]): Array<{ channel: string; count:
   for (const e of entries) counts.set(e.channelName ?? '', (counts.get(e.channelName ?? '') ?? 0) + 1);
   return [...counts]
     .map(([channel, count]) => ({ channel, count }))
-    .sort((a, b) => b.count - a.count || a.channel.localeCompare(b.channel, 'tr'));
+    .sort((a, b) => b.count - a.count || collator.compare(a.channel, b.channel));
 }

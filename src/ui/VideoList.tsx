@@ -1,5 +1,5 @@
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import { isFiltered } from '../view/query';
 import type { Selection } from '../view/selection';
@@ -15,10 +15,12 @@ export interface VideoListProps {
   state: AppState;
   entries: Entry[];
   focusedId: string | null;
+  /** a click on a row or its checkbox moves the keyboard focus there */
+  onFocusRow: (entryId: string) => void;
   initialRect?: { width: number; height: number } | undefined;
 }
 
-export function VideoList({ controller, state, entries, focusedId, initialRect }: VideoListProps) {
+export function VideoList({ controller, state, entries, focusedId, onFocusRow, initialRect }: VideoListProps) {
   const parentRef = useRef<HTMLDivElement>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const canReorder = state.query.sort === 'custom' && !isFiltered(state.query);
@@ -57,10 +59,15 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
     return Math.min(Math.max(Math.floor(y / ROW_HEIGHT), 0), entries.length - 1);
   };
 
-  const onCheck = (entryId: string, shiftKey: boolean) => {
-    if (shiftKey) controller.selectRange(entryId);
-    else controller.toggle(entryId);
-  };
+  // Stable across renders, so rows that didn't change skip re-rendering (Row is memoized).
+  const latest = useRef({ controller, onFocusRow });
+  latest.current = { controller, onFocusRow };
+  const onCheck = useCallback((entryId: string, shiftKey: boolean) => {
+    const { controller: c, onFocusRow: focus } = latest.current;
+    if (shiftKey) c.selectRange(entryId);
+    else c.toggle(entryId);
+    focus(entryId);
+  }, []);
 
   return (
     <div
@@ -95,8 +102,11 @@ export function VideoList({ controller, state, entries, focusedId, initialRect }
         else if (e.clientY > rect.bottom - EDGE_PX) el.scrollTop += 16;
       }}
       onPointerUp={(e) => {
+        const d = drag.current;
         drag.current = null;
         parentRef.current?.releasePointerCapture?.(e.pointerId);
+        // a click on a row's empty space (no drag across rows) toggles it, Shift-click selects a range
+        if (d !== null && !d.moved) onCheck(d.fromId, e.shiftKey);
       }}
       onPointerCancel={() => {
         drag.current = null;

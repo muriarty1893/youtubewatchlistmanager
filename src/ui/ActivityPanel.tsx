@@ -23,6 +23,8 @@ export function ActivityPanel({ controller, state, onClose, onUndo, onRunSelfTes
   onRunSelfTest?: (() => void) | undefined;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  // The connection test writes to YouTube itself: not while changes or a reload are under way.
+  const busy = state.sync.phase === 'loading' || state.operations.some((o) => o.status === 'queued' || o.status === 'running');
   return (
     <div className="side" ref={ref}>
       <div className="line" style={{ display: 'flex', alignItems: 'center' }}>
@@ -98,9 +100,10 @@ export function ActivityPanel({ controller, state, onClose, onUndo, onRunSelfTes
       {onRunSelfTest && (
         <>
           <h2>Diagnostics</h2>
-          <button type="button" onClick={onRunSelfTest}>
+          <button type="button" onClick={onRunSelfTest} disabled={busy}>
             Run connection test
           </button>
+          {busy && <div className="muted">Available when the current changes have finished.</div>}
         </>
       )}
     </div>

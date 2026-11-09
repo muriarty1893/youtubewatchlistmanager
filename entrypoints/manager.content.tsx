@@ -17,6 +17,9 @@ export default defineContentScript({
     if (window.__wlmManager) return;
     window.__wlmManager = true;
 
+    // The manager covers the whole page: YouTube's page must not scroll (and load more) underneath.
+    for (const el of [document.documentElement, document.body]) el?.style.setProperty('overflow', 'hidden', 'important');
+
     const host = document.createElement('wlm-manager');
     host.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:block;';
     // Keep our keystrokes away from YouTube's own shortcuts ("/" focuses its search, etc.).
@@ -59,7 +62,8 @@ function start(container: HTMLElement, shadow: ShadowRoot, transport: Transport)
     const panel = document.createElement('div');
     overlay.append(panel, close);
     shadow.appendChild(overlay);
-    mountSelfTestPanel(panel, { transport });
+    // holds the manager's lock: no queued change or reload runs until the test ends
+    mountSelfTestPanel(panel, { transport, exclusive: (fn) => controller.runExclusive(fn) });
   };
 
   createRoot(container).render(<App controller={controller} onRunSelfTest={runSelfTest} />);

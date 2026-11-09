@@ -11,7 +11,8 @@ export function TriageView({ controller, entries, onExit }: { controller: Contro
   const [decisions, setDecisions] = useState<ReadonlyMap<string, 'keep' | 'remove'>>(new Map());
   const [toast, setToast] = useState<string | null>(null);
   const unsent = useRef<string[]>([]);
-  const sentIn = useRef(new Map<string, { opId: string; size: number }>());
+  /** entries already sent for removal: changing their decision here is no longer possible */
+  const sent = useRef(new Set<string>());
   const rootRef = useRef<HTMLDivElement>(null);
   // all batches of one triage session share one backup
   const backupGroup = useRef(`triage-${Date.now()}-${Math.random().toString(36).slice(2)}`);
@@ -25,18 +26,19 @@ export function TriageView({ controller, entries, onExit }: { controller: Contro
     const op = controller.remove(ids, `Triage: remove ${fmt(ids.length)} video${ids.length === 1 ? '' : 's'}`, {
       backupGroup: backupGroup.current,
     });
-    if (op) for (const id of ids) sentIn.current.set(id, { opId: op.id, size: ids.length });
+    if (op) for (const id of ids) sent.current.add(id);
   };
 
   const decide = (entry: Entry, decision: 'keep' | 'remove') => {
-    const sent = sentIn.current.get(entry.entryId);
-    if (decision === 'keep' && sent) {
-      if (sent.size === 1) controller.undo(sent.opId);
-      else setToast('Already sent — use Undo in Activity');
+    const wasSent = sent.current.has(entry.entryId);
+    if (decision === 'keep' && wasSent) {
+      // the removal is on its way: it stays a removal until it's undone from Activity
+      setToast('Already sent — use Undo in Activity');
+    } else {
+      if (decision === 'remove' && !wasSent && !unsent.current.includes(entry.entryId)) unsent.current.push(entry.entryId);
+      if (decision === 'keep') unsent.current = unsent.current.filter((id) => id !== entry.entryId);
+      setDecisions((m) => new Map(m).set(entry.entryId, decision));
     }
-    if (decision === 'remove' && !sent && !unsent.current.includes(entry.entryId)) unsent.current.push(entry.entryId);
-    if (decision === 'keep') unsent.current = unsent.current.filter((id) => id !== entry.entryId);
-    setDecisions((m) => new Map(m).set(entry.entryId, decision));
     if (unsent.current.length >= BATCH) flush();
     const next = index + 1;
     if (next >= entries.length) flush();
@@ -57,6 +59,7 @@ export function TriageView({ controller, entries, onExit }: { controller: Contro
       case 'd':
       case 'Backspace':
         e.preventDefault();
+        if (e.repeat) break; // a held key removes one video, not a run of them
         decide(current, 'remove');
         break;
       case 'k':

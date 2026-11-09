@@ -28,7 +28,7 @@ export const CSS = `
 .filters input[type=number] { width: 90px; }
 .filters .matching { color: #aaa; }
 .filters label { display: flex; align-items: center; gap: 6px; color: #ccc; }
-.popover { position: absolute; z-index: 10; background: #212121; border: 1px solid #303030; border-radius: 12px; padding: 8px; width: 320px; max-height: 420px; overflow: auto; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.popover { position: absolute; z-index: 10; background: #212121; border: 1px solid #303030; border-radius: 12px; padding: 8px; width: 320px; max-height: 420px; overflow: auto; overscroll-behavior: contain; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 .popover .opt { display: flex; gap: 8px; align-items: center; padding: 4px 6px; border-radius: 6px; cursor: pointer; }
 .popover .opt:hover { background: #303030; }
 .popover .opt .n { margin-left: auto; color: #aaa; }
@@ -38,7 +38,7 @@ export const CSS = `
 .banner.warn { background: #3a311f; color: #ffe0b2; }
 .banner .spacer { flex: 1; }
 
-.list { flex: 1; overflow: auto; position: relative; user-select: none; }
+.list { flex: 1; overflow: auto; overscroll-behavior: contain; position: relative; user-select: none; }
 .row { position: absolute; left: 0; right: 0; height: 72px; display: flex; align-items: center; gap: 12px; padding: 4px 20px; border-bottom: 1px solid #1c1c1c; }
 .row:hover { background: #181818; }
 .row.selected { background: #263850; }
@@ -69,7 +69,8 @@ export const CSS = `
 .dialog .actions { display: flex; justify-content: flex-end; gap: 8px; }
 .drop { border: 2px dashed #3ea6ff; border-radius: 16px; padding: 48px 64px; font-size: 20px; background: rgba(15,15,15,.9); }
 
-.side { position: absolute; top: 0; right: 0; bottom: 0; width: 440px; z-index: 15; background: #181818; border-left: 1px solid #303030; overflow: auto; padding: 16px; }
+.side { position: absolute; top: 0; right: 0; bottom: 0; width: 440px; z-index: 15; background: #181818; border-left: 1px solid #303030; overflow: auto; overscroll-behavior: contain; padding: 16px; }
+.side .muted { color: #999; font-size: 12px; }
 .side h2 { font-size: 16px; margin: 16px 0 8px; font-weight: 500; }
 .side .item { padding: 8px 0; border-bottom: 1px solid #272727; display: flex; flex-direction: column; gap: 4px; }
 .side .item .line { display: flex; gap: 8px; align-items: center; }

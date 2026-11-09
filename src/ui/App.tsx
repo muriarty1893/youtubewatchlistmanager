@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent, type KeyboardEvent } from 'react';
 import type { AddResult, Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Entry } from '../youtube/types';
@@ -28,6 +28,13 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
   const state = useController(controller);
   const entries = controller.visible();
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  /** where the current run of Shift+J/K started (null: the next one starts at the focused row) */
+  const extendFrom = useRef<string | null>(null);
+  /** a click moves the keyboard focus to that row */
+  const focusRow = useCallback((entryId: string) => {
+    extendFrom.current = null;
+    setFocusedId(entryId);
+  }, []);
   const [confirm, setConfirm] = useState<{ kind: 'remove'; ids: string[] } | { kind: 'undo'; record: HistoryRecord } | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
   const [triage, setTriage] = useState<Entry[] | null>(null);
@@ -131,8 +138,12 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
       const next = entries[Math.min(Math.max(index + delta, 0), entries.length - 1)];
       if (!next) return;
       if (e.shiftKey) {
-        if (state.selection.anchor === null && focusedId !== null) controller.toggle(focusedId);
-        controller.selectRange(next.entryId);
+        // a run whose start was unselected since (Esc, Clear, x) is over: start again here
+        if (extendFrom.current !== null && !state.selection.ids.has(extendFrom.current)) extendFrom.current = null;
+        extendFrom.current ??= focusedId ?? next.entryId;
+        controller.dragSelect(state.selection, extendFrom.current, next.entryId);
+      } else {
+        extendFrom.current = null;
       }
       setFocusedId(next.entryId);
     };
@@ -146,6 +157,7 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
         moveFocus(-1);
         break;
       case 'x':
+        extendFrom.current = null;
         if (focusedId !== null) controller.toggle(focusedId);
         break;
       case 'Escape':
@@ -182,7 +194,14 @@ export function App({ controller, initialRect, onRunSelfTest }: AppProps) {
       />
       <Banners controller={controller} state={state} />
       <Filters controller={controller} state={state} matching={entries.length} searchRef={searchRef} />
-      <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} initialRect={initialRect} />
+      <VideoList
+        controller={controller}
+        state={state}
+        entries={entries}
+        focusedId={focusedId}
+        onFocusRow={focusRow}
+        initialRect={initialRect}
+      />
       <SelectionBar
         count={selectedIds.length}
         onRemove={() => requestRemove(selectedIds)}

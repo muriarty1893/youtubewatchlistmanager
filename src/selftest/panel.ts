@@ -45,7 +45,16 @@ interface RawCapture {
   failed: Array<{ exchange: RawExchange; error: SerializedWlmError }>;
 }
 
-export function mountSelfTestPanel(root: HTMLElement, deps: { transport: Transport }): void {
+export interface SelfTestPanelDeps {
+  transport: Transport;
+  /**
+   * Runs the test while nothing else writes to or reloads the list (the manager's queue).
+   * The test makes its own writes, outside the queue.
+   */
+  exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+}
+
+export function mountSelfTestPanel(root: HTMLElement, deps: SelfTestPanelDeps): void {
   const style = el('style');
   style.textContent = CSS;
   const wrap = el('div', 'wlm');
@@ -119,7 +128,8 @@ export function mountSelfTestPanel(root: HTMLElement, deps: { transport: Transpo
       },
     });
 
-    runSelfTest({ api, getStatus: () => deps.transport.status(), log: append })
+    const exclusive = deps.exclusive ?? (<T>(fn: () => Promise<T>) => fn());
+    exclusive(() => runSelfTest({ api, getStatus: () => deps.transport.status(), log: append }))
       .then(
         (report) => {
           result = { report, raw };
