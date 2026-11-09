@@ -13,8 +13,8 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 - **Find videos.** Search titles and channels (Turkish-aware), filter by channel, length,
   "oldest N", or "unavailable only", and sort by YouTube order, your own order, title,
   channel, duration or published date. Sorting never changes YouTube.
-- **Remove in bulk.** Select with checkboxes, Shift-click ranges, drag across rows, or
-  **Select all N matching**. Removing more than one video asks first, and a backup of your
+- **Remove in bulk.** Select by clicking rows or their checkboxes, Shift-click ranges, drag
+  across rows, or **Select all N matching**. Removing more than one video asks first, and a backup of your
   whole list is saved before every removal. Rows stay greyed out ("removing…") until
   YouTube has confirmed each one.
 - **Triage.** Go through the current filtered list one video at a time and decide.
@@ -31,7 +31,7 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 |---|---|
 | `j` / `k` | move down / up |
 | `x` | select / unselect the focused row |
-| `Shift+j` / `Shift+k` | extend the selection |
+| `Shift+j` / `Shift+k` | extend the selection from the focused row |
 | `Ctrl+A` | select all matching |
 | `Delete` | remove selected |
 | `Esc` | clear selection |
@@ -45,9 +45,13 @@ Triage: `D` / `Backspace` remove · `K` / `Space` keep · `←` back · `O` open
 Every change goes through one queue, one request at a time, in groups of up to 50. A group
 counts as done only when YouTube says OK **and** your list's video count moved by exactly the
 expected amount. If anything is off (a timeout, a mismatch, a server error), the manager
-reloads your list and checks each video. If you're logged out or YouTube changes its format,
-everything stops and the Activity panel says why. If you close the tab mid-removal, it offers
-to continue next time.
+reloads your list and checks each video; a video whose result couldn't be checked is checked
+again before anything is re-sent. If you're logged out or YouTube changes its format,
+everything stops and the Activity panel says why; once you're logged in again, Retry picks up
+where it stopped. If you close the tab mid-removal, it offers to continue next time.
+
+Messages say what YouTube confirmed and, separately, what needed nothing: "Removed 2 of 3 —
+confirmed by YouTube · 1 already gone". Undo only reverses what the change itself did.
 
 ## Build
 
@@ -76,6 +80,9 @@ If something stops working after a YouTube update, open **Activity → Run conne
 2. Click **Run test** and keep the tab open until it finishes (a few minutes for a
    large list).
 3. Click **Download report**.
+
+The button is disabled while changes are running. While the test runs, your changes wait
+for it to finish.
 
 What the test does:
 
