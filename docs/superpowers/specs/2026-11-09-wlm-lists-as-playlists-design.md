@@ -1,7 +1,7 @@
 # Watch Later Manager — Personal Lists as Private YouTube Playlists — Design
 
 Date: 2026-11-09
-Status: Approved in conversation, awaiting review of this document
+Status: Approved; §3.1a confirmed on the user's account (2026-11-09)
 Replaces:
 - `2026-11-09-wlm-redesign-design.md` §6 (local lists)
 - the list parts of that doc's §7
@@ -72,6 +72,24 @@ two shapes are possible, the test tries both and the report says which works.
 | Add / remove | `browse/edit_playlist` `{ playlistId, actions: [ACTION_ADD_VIDEO addedVideoId…] }` / `[ACTION_REMOVE_VIDEO setVideoId…]`, as for Watch Later |
 | Reorder | `browse/edit_playlist` `{ playlistId, actions: [{ action: 'ACTION_MOVE_VIDEO_AFTER', setVideoId, movedSetVideoIdPredecessor }] }` (moving to the top: `ACTION_MOVE_VIDEO_BEFORE` with `movedSetVideoIdSuccessor`) |
 | Delete | `playlist/delete` `{ playlistId }` |
+
+### 3.1a Confirmed on the user's account (2026-11-09, playlist test: 15/15 passed)
+
+Real responses are kept as git-ignored test samples in `tests/fixtures/pl-*.json`.
+
+| Need | Confirmed request and answer |
+|---|---|
+| List playlists | Both work. **Save dialog** (`playlist/get_add_to_playlist`): `playlistAddToOptionRenderer { playlistId, title, privacy: 'PRIVATE'/'PUBLIC'/'UNLISTED', containsSelectedVideos: 'ALL'/'NONE' }`; it lists WL too. **Library** (`FEplaylist_aggregation`): `lockupViewModel { contentId, contentType: 'LOCKUP_CONTENT_TYPE_PLAYLIST', metadata.lockupMetadataViewModel.title.content }`. Discovery uses the save dialog (it has privacy). |
+| Create | `playlist/create { title, privacyStatus: 'PRIVATE', videoIds: [first videos] }` → `playlistId` at the top of the response. Creating without videos was not tried. |
+| A new playlist | For about a second it reads as an ERROR alert ("Oynatma listesi mevcut değil" — does not exist) and is missing from listings. Reads must be retried. |
+| Read | `browse VL<id>`: the existing Watch Later page parser reads the entries and the count (sidebar stats). Title and description are at `metadata.playlistMetadataRenderer.{title, description}`, also in the page-header view-model. Privacy is in the sidebar's privacy dropdown (labels are localized), so the save dialog is the place to read it. |
+| Edit | `browse/edit_playlist { playlistId, actions }` → `status: 'STATUS_SUCCEEDED'`. Adds return `playlistEditResults[].playlistEditVideoAddedResultData { videoId, setVideoId }`. `ACTION_SET_PLAYLIST_DESCRIPTION`, `ACTION_SET_PLAYLIST_NAME`, `ACTION_MOVE_VIDEO_BEFORE` (`movedSetVideoIdSuccessor`) and `ACTION_MOVE_VIDEO_AFTER` (`movedSetVideoIdPredecessor`) all work. |
+| Duplicates | **YouTube adds a second copy** of a video already in the playlist, so the manager must check first. |
+| Delete | `playlist/delete { playlistId }` → `{ command: { commandExecutorCommand } }`, with no status. A read afterwards gets **HTTP 404** `{ error: { status: 'NOT_FOUND' } }`. |
+
+**Decision forced by the test:** a list is created on YouTube together with its first videos, as YouTube's own "new playlist" does.
+- "New list…" in the Add to list menu creates it with the chosen videos.
+- "+ New list" in the sidebar keeps the name in the manager ("Empty — add videos to create it") until the first videos are added, so an empty list exists only on this computer.
 
 ### 3.2 The marker
 
