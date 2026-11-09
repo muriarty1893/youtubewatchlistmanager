@@ -1,5 +1,4 @@
 import { MantineProvider } from '@mantine/core';
-import { Notifications } from '@mantine/notifications';
 import type { Controller } from '../app/controller';
 import type { Transport } from '../youtube/transport';
 import { App } from './App';
@@ -16,7 +15,6 @@ export interface ManagerRootProps {
 export function ManagerRoot({ controller, transport, env = 'default', initialRect }: ManagerRootProps) {
   return (
     <MantineProvider theme={theme} cssVariablesResolver={cssVariablesResolver} forceColorScheme="dark" env={env}>
-      <Notifications position="bottom-right" />
       <App controller={controller} transport={transport} initialRect={initialRect} />
     </MantineProvider>
   );

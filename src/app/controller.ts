@@ -36,6 +36,8 @@ export interface AppState {
   backups: Backup[];
   paused: Operation[];
   notice: string | null;
+  /** the change the notice reports on (its undo history record), when it is a change's result */
+  noticeOpId: string | null;
   /** YouTube's last answer said the user is logged out; cleared by the next successful read */
   loggedOut: boolean;
 }
@@ -142,10 +144,13 @@ export function createController(d: ControllerDeps): Controller {
     backups: [],
     paused: [],
     notice: null,
+    noticeOpId: null,
     loggedOut: false,
   };
 
   function set(patch: Partial<AppState>): void {
+    // a new notice is about nothing in particular unless it says which change it reports
+    if ('notice' in patch && !('noticeOpId' in patch)) patch = { ...patch, noticeOpId: null };
     state = { ...state, ...patch };
     for (const fn of listeners) fn();
   }
@@ -283,7 +288,7 @@ export function createController(d: ControllerDeps): Controller {
       await saveList(list);
     }
     if (op.undoOf !== null && op.status === 'done') await history.markUndone(op.undoOf);
-    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: removed' : 'Removed', 'already gone') });
+    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: removed' : 'Removed', 'already gone'), noticeOpId: op.id });
   }
 
   /** New videos land at the top: one first-page read brings their details in. Runs exclusively. */
@@ -347,7 +352,7 @@ export function createController(d: ControllerDeps): Controller {
         orderBefore: null,
       });
     }
-    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: restored' : 'Added', 'already in Watch Later') });
+    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: restored' : 'Added', 'already in Watch Later'), noticeOpId: op.id });
   }
 
   let memo: { list: CachedList | null; query: ViewQuery; order: string[]; out: Entry[] } | null = null;

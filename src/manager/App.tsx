@@ -3,16 +3,19 @@ import type { Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Transport } from '../youtube/transport';
 import classes from './App.module.css';
+import { Banners } from './Banners';
 import { BulkBar } from './BulkBar';
 import { ConfirmModal } from './ConfirmModal';
 import { fmt } from './format';
 import { Header } from './Header';
+import { NoticeToast } from './NoticeToast';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
 import { useController } from './useController';
 import { useShortcuts } from './useShortcuts';
 import { VideoGrid } from './VideoGrid';
 import { VideoList } from './VideoList';
+import toastClasses from './Toasts.module.css';
 
 export interface AppProps {
   controller: Controller;
@@ -94,6 +97,7 @@ export function App({ controller, initialRect }: AppProps) {
           <Sidebar controller={controller} state={state} />
         </aside>
         <main className={classes.main}>
+          <Banners controller={controller} state={state} />
           <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => {}} />
           {view === 'grid' ? (
             <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
@@ -101,6 +105,9 @@ export function App({ controller, initialRect }: AppProps) {
             <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
           )}
         </main>
+      </div>
+      <div className={toastClasses.stack}>
+        <NoticeToast controller={controller} state={state} onUndo={requestUndo} />
       </div>
       <BulkBar
         count={selectedIds.length}

@@ -1,6 +1,5 @@
 // The manager over an in-memory fake YouTube with example videos: a clickable preview, no extension needed.
 import '@mantine/core/styles.css';
-import '@mantine/notifications/styles.css';
 import '@fontsource/plus-jakarta-sans/400.css';
 import '@fontsource/plus-jakarta-sans/500.css';
 import '@fontsource/plus-jakarta-sans/600.css';
