@@ -131,3 +131,37 @@ test('without a live connection (previews) there is no connection test', async (
   const drawer = openActivity();
   expect(within(drawer).queryByRole('tab', { name: 'Connection test' })).toBeNull();
 });
+
+test('the playlist test button opens its panel', async () => {
+  await renderManager(vids(5), { pageSize: 50 }, undefined, memoryKV(), { transport: fakeTransport([]).transport });
+  const drawer = openActivity();
+  tab(drawer, 'Connection test');
+  fireEvent.click(within(drawer).getByRole('button', { name: 'Run playlist test' }));
+  expect(await screen.findByText('Watch Later Manager — playlist test')).toBeTruthy();
+});
+
+test('the playlist test button is disabled while a change is running', async () => {
+  const g = gate();
+  const { c, entryOf } = await renderManager(
+    vids(5),
+    { pageSize: 50 },
+    (f) => ({
+      loadPage: (o) => f.loadPage(o),
+      addVideos: (ids) => f.addVideos(ids),
+      removeEntries: async (ids) => {
+        await g.p;
+        return f.removeEntries(ids);
+      },
+    }),
+    memoryKV(),
+    { transport: fakeTransport([]).transport },
+  );
+  act(() => {
+    c.remove([entryOf(vid(1))]);
+  });
+  const drawer = openActivity();
+  tab(drawer, 'Connection test');
+  expect((within(drawer).getByRole('button', { name: 'Run playlist test' }) as HTMLButtonElement).disabled).toBe(true);
+  g.open();
+  await act(() => c.idle());
+});

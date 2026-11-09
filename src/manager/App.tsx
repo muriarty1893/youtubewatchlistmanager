@@ -14,7 +14,7 @@ import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
 import { Header } from './Header';
 import { NoticeToast } from './NoticeToast';
-import { SelfTestModal } from './SelfTestModal';
+import { SelfTestModal, type SelfTestKind } from './SelfTestModal';
 import { Toast } from './Toast';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
@@ -44,7 +44,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
-  const [selfTestOpen, setSelfTestOpen] = useState(false);
+  const [selfTest, setSelfTest] = useState<SelfTestKind | null>(null);
   /** triage walks a fixed snapshot of what was on screen when it started */
   const [triage, setTriage] = useState<Entry[] | null>(null);
   const [dropping, setDropping] = useState(false);
@@ -85,7 +85,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     requestRemove,
     requestUndo,
     searchRef,
-    blocked: confirm !== null || activityOpen || selfTestOpen || triage !== null,
+    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -210,9 +210,12 @@ export function App({ controller, transport, initialRect }: AppProps) {
         controller={controller}
         state={state}
         onUndo={requestUndo}
-        onRunSelfTest={transport ? () => setSelfTestOpen(true) : undefined}
+        onRunSelfTest={transport ? () => setSelfTest('watch-later') : undefined}
+        onRunPlaylistTest={transport ? () => setSelfTest('playlist') : undefined}
       />
-      {transport && <SelfTestModal opened={selfTestOpen} onClose={() => setSelfTestOpen(false)} transport={transport} controller={controller} />}
+      {transport && (
+        <SelfTestModal opened={selfTest !== null} kind={selfTest ?? 'watch-later'} onClose={() => setSelfTest(null)} transport={transport} controller={controller} />
+      )}
       <ConfirmModal
         opened={confirm !== null}
         title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}

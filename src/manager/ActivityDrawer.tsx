@@ -73,9 +73,11 @@ export interface ActivityDrawerProps {
   onUndo: (opId: string) => void;
   /** absent in previews, where there's no live connection to test */
   onRunSelfTest?: (() => void) | undefined;
+  /** absent in previews, like the connection test */
+  onRunPlaylistTest?: (() => void) | undefined;
 }
 
-export function ActivityDrawer({ opened, onClose, controller, state, onUndo, onRunSelfTest }: ActivityDrawerProps) {
+export function ActivityDrawer({ opened, onClose, controller, state, onUndo, onRunSelfTest, onRunPlaylistTest }: ActivityDrawerProps) {
   const ops = state.operations; // newest first
   const busy = state.sync.phase === 'loading' || ops.some((o) => o.status === 'queued' || o.status === 'running');
   const needsYou = ops.filter((o) => isStopped(o) || o.status === 'paused').length;
@@ -171,6 +173,17 @@ export function ActivityDrawer({ opened, onClose, controller, state, onUndo, onR
                 <Text size="xs" c="dimmed">
                   Available when the current changes have finished.
                 </Text>
+              )}
+              {onRunPlaylistTest && (
+                <>
+                  <Text size="sm" c="dimmed" mt="md">
+                    Checks the playlist changes your lists will need. It makes one temporary private playlist called
+                    “WLM test — safe to delete”, tries every change on it, then deletes it. Nothing else is touched.
+                  </Text>
+                  <Button variant="default" onClick={onRunPlaylistTest} disabled={busy} style={{ alignSelf: 'flex-start' }}>
+                    Run playlist test
+                  </Button>
+                </>
               )}
             </Stack>
           </Tabs.Panel>
