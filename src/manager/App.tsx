@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Controller } from '../app/controller';
+import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Entry } from '../youtube/types';
 import type { Transport } from '../youtube/transport';
@@ -8,10 +8,14 @@ import classes from './App.module.css';
 import { Banners } from './Banners';
 import { BulkBar } from './BulkBar';
 import { ConfirmModal } from './ConfirmModal';
+import { isLinkDrag } from './dnd';
+import { DropOverlay } from './DropOverlay';
 import { fmt } from './format';
+import { isTypingTarget } from './keyboard';
 import { Header } from './Header';
 import { NoticeToast } from './NoticeToast';
 import { SelfTestModal } from './SelfTestModal';
+import { Toast } from './Toast';
 import { Sidebar } from './Sidebar';
 import { Toolbar, type ViewMode } from './Toolbar';
 import { TriageView } from './TriageView';
@@ -43,6 +47,10 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const [selfTestOpen, setSelfTestOpen] = useState(false);
   /** triage walks a fixed snapshot of what was on screen when it started */
   const [triage, setTriage] = useState<Entry[] | null>(null);
+  const [dropping, setDropping] = useState(false);
+  const dragDepth = useRef(0);
+  const [addResult, setAddResult] = useState<{ text: string; problem: boolean } | null>(null);
+  const closeAddResult = useCallback(() => setAddResult(null), []);
 
   useEffect(() => rootRef.current?.focus(), []);
 
@@ -89,6 +97,48 @@ export function App({ controller, transport, initialRect }: AppProps) {
     [resetExtend],
   );
 
+  const addText = (text: string) => {
+    const r: AddResult = controller.addFromText(text);
+    if (r.overCapacity) setAddResult({ text: `Watch Later would exceed ${fmt(WL_CAP)} videos — nothing added.`, problem: true });
+    else if (r.queued.length + r.alreadyPresent.length + r.notYouTube.length === 0) setAddResult({ text: 'No YouTube links found.', problem: true });
+    else {
+      setAddResult({
+        text: `Added to queue: ${fmt(r.queued.length)} · Already in Watch Later: ${fmt(r.alreadyPresent.length)} · Not YouTube links: ${fmt(r.notYouTube.length)}`,
+        problem: false,
+      });
+    }
+  };
+
+  // Dropping or pasting YouTube links anywhere adds them (our own row drags are not links).
+  const onDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    dragDepth.current++;
+    setDropping(true);
+  };
+  const onDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (isLinkDrag(e.dataTransfer?.types)) e.preventDefault();
+  };
+  const onDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setDropping(false);
+  };
+  const onDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (!isLinkDrag(e.dataTransfer?.types)) return;
+    e.preventDefault();
+    dragDepth.current = 0;
+    setDropping(false);
+    addText(`${e.dataTransfer.getData('text/uri-list')}\n${e.dataTransfer.getData('text/plain')}`);
+  };
+  const onPaste = (e: ClipboardEvent<HTMLDivElement>) => {
+    if (isTypingTarget(e.target)) return;
+    const text = e.clipboardData.getData('text');
+    if (text) {
+      e.preventDefault();
+      addText(text);
+    }
+  };
+
   const selectedIds = [...state.selection.ids];
   const videoIdsOf = (entryIds: string[]) => {
     const byId = new Map(state.list?.entries.map((e) => [e.entryId, e.videoId]) ?? []);
@@ -98,7 +148,18 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const confirmCount = confirm === null ? 0 : confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length;
 
   return (
-    <div className={classes.app} ref={rootRef} tabIndex={0} onKeyDown={onKeyDown} data-app>
+    <div
+      className={classes.app}
+      ref={rootRef}
+      tabIndex={0}
+      onKeyDown={onKeyDown}
+      onDragEnter={onDragEnter}
+      onDragOver={onDragOver}
+      onDragLeave={onDragLeave}
+      onDrop={onDrop}
+      onPaste={onPaste}
+      data-app
+    >
       <Header controller={controller} state={state} onActivity={() => setActivityOpen((o) => !o)} searchRef={searchRef} />
       <div className={classes.body}>
         <aside className={classes.sidebar} aria-label="Sidebar">
@@ -116,6 +177,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
       </div>
       <div className={toastClasses.stack}>
         <NoticeToast controller={controller} state={state} onUndo={requestUndo} />
+        {addResult && <Toast data-add-result text={addResult.text} tone={addResult.problem ? 'red' : 'teal'} onClose={closeAddResult} />}
       </div>
       <BulkBar
         count={selectedIds.length}
@@ -127,6 +189,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
         onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
         onClear={() => controller.clearSelection()}
       />
+      {dropping && <DropOverlay />}
       {triage !== null && (
         <TriageView
           controller={controller}

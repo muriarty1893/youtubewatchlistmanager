@@ -1,0 +1,2 @@
+.overlay { position: fixed; inset: 0; z-index: 250; display: grid; place-items: center; background: rgba(4, 6, 9, 0.6); pointer-events: none; }
+.box { border: 2px dashed var(--wlm-teal); border-radius: 16px; padding: 48px 64px; font-size: 20px; font-weight: 600; color: var(--wlm-text); background: var(--wlm-rail); }
