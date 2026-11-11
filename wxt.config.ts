@@ -1,9 +1,29 @@
+import { execSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'wxt';
+
+/** The version (package.json, also the manifest's) and the commit it was built from ("+changes": not committed yet). */
+const VERSION = (JSON.parse(readFileSync('package.json', 'utf8')) as { version: string }).version;
+function commit(): string {
+  try {
+    const hash = execSync('git rev-parse --short HEAD').toString().trim();
+    const dirty = execSync('git status --porcelain').toString().trim() !== '';
+    return dirty ? `${hash}+changes` : hash;
+  } catch {
+    return 'unknown';
+  }
+}
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   // when this build was made, shown in Settings (to tell machines' builds apart)
-  vite: () => ({ define: { __WLM_BUILD__: JSON.stringify(new Date().toISOString()) } }),
+  vite: () => ({
+    define: {
+      __WLM_BUILD__: JSON.stringify(new Date().toISOString()),
+      __WLM_VERSION__: JSON.stringify(VERSION),
+      __WLM_COMMIT__: JSON.stringify(commit()),
+    },
+  }),
   manifest: {
     name: 'Watch Later Manager',
     // A fixed extension ID on every computer, so Chrome sync shares one storage between them

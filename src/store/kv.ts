@@ -40,6 +40,8 @@ export const KEYS = {
   watched: 'wlm.watched',
   /** the user's notes and tags on videos: Record<videoId, { text, tags }> */
   notes: 'wlm.notes',
+  /** this computer has joined sync once (later starts take what sync has, deletions included) */
+  syncJoined: 'wlm.syncJoined',
 } as const;
 
 /** A list's own custom order (its entryIds and dividers). */

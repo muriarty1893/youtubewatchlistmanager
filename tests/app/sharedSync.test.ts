@@ -143,3 +143,67 @@ test('notes and tags are searchable and filterable', async () => {
   a.c.setNote('w2', { text: '  ' });
   expect(a.c.getState().notes.w2).toBeUndefined();
 });
+
+test('a fresh install joining sync first never wipes out the setup of a computer that has one', async () => {
+  const yt = new FakeYouTube(['w1', 'w2', 'w3']);
+  yt.seedList('PL1', 'Podcasts', ['a', 'b', 'c'], { marker: true });
+  yt.seedList('PL2', 'Talks', ['t'], { marker: true });
+  // A: used before sync existed, with a full setup
+  const aLocal = memoryKV();
+  const before = setupLists({ yt, kv: aLocal });
+  await before.c.start();
+  before.c.nestList('PL2', 'PL1');
+  before.c.togglePinned('PL1');
+  before.c.setQuery({ sort: 'custom' });
+  before.c.move(['w3'], 'top');
+  const mark = before.c.addDivider('Mine', { before: 'w1' })!;
+  await before.c.openSource({ kind: 'list', id: 'PL1' });
+  before.c.moveInListOrder('PL1', [before.listEntry('PL1', 'a')], 'top');
+  await before.c.idle();
+
+  const shared = memoryKV();
+  // B: a fresh install, joins sync first and sends up its empty setup
+  const b = setupLists({ yt, kv: memoryKV(), deps: { shared } });
+  await b.c.start();
+  await b.c.idle();
+  // A joins: its setup stays and goes up
+  const a = setupLists({ yt, kv: aLocal, deps: { shared } });
+  await a.c.start();
+  await a.c.idle();
+  expect(a.c.getState().listLayout).toMatchObject({ parent: { PL2: 'PL1' }, pinned: ['PL1'] });
+  expect(a.c.getState().customOrder).toEqual(['w3', dividerToken(mark), 'w1', 'w2']);
+
+  // B sees it all
+  await b.c.refreshIfStale();
+  await b.c.idle();
+  const s = b.c.getState();
+  expect(s.listLayout).toMatchObject({ parent: { PL2: 'PL1' }, pinned: ['PL1'] });
+  expect(s.customOrder).toEqual(['w3', dividerToken(mark), 'w1', 'w2']);
+  expect(s.dividers[mark]).toBe('Mine');
+  await b.c.openSource({ kind: 'list', id: 'PL1' });
+  expect(b.c.visible().map((r) => r.videoId)).toEqual(['a', 'c', 'b']);
+});
+
+test('after joining once, a restart takes what sync has: deletions from elsewhere stay deleted', async () => {
+  const yt = new FakeYouTube(['w1', 'w2']);
+  yt.seedList('PL1', 'Podcasts', ['a'], { marker: true });
+  const shared = memoryKV();
+  const aLocal = memoryKV();
+  const a = setupLists({ yt, kv: aLocal, deps: { shared } });
+  await a.c.start();
+  a.c.togglePinned('PL1');
+  const id = a.c.addDivider('Old', { before: 'w2' })!;
+  await a.c.idle();
+  const b = setupLists({ yt, kv: memoryKV(), deps: { shared } });
+  await b.c.start();
+  await b.c.idle();
+  b.c.togglePinned('PL1');
+  b.c.deleteDivider(id);
+  await b.c.idle();
+  // A starts again (still has the pin and the line locally)
+  const again = setupLists({ yt, kv: aLocal, deps: { shared } });
+  await again.c.start();
+  await again.c.idle();
+  expect(again.c.getState().listLayout.pinned).toEqual([]);
+  expect(again.c.getState().dividers[id]).toBeUndefined();
+});

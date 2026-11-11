@@ -20,6 +20,8 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
   }, [opened, controller]);
   const kb = (n: number) => `${Math.ceil(n / 1024)} KB`;
   const built = typeof __WLM_BUILD__ === 'string' ? new Date(__WLM_BUILD__) : null;
+  const version = typeof __WLM_VERSION__ === 'string' ? __WLM_VERSION__ : null;
+  const commit = typeof __WLM_COMMIT__ === 'string' ? __WLM_COMMIT__ : null;
   return (
     <Modal opened={opened} onClose={onClose} title="Settings" centered radius="lg" closeButtonProps={{ 'aria-label': 'Close' }}>
       <Stack gap="lg">
@@ -106,9 +108,17 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
         <Button variant="subtle" color="gray" leftSection={<IconKeyboard size={16} />} onClick={onShortcuts} style={{ alignSelf: 'flex-start' }}>
           Keyboard shortcuts
         </Button>
-        <Text size="xs" c="dimmed">
-          {built ? `This build: ${built.toLocaleString()} — use the same build on every computer.` : 'Development build'}
-        </Text>
+        <Stack gap={2}>
+          <Text size="sm" fw={600} data-version>
+            {version ? `Version ${version}` : 'Development build'}
+            {commit ? ` · ${commit}` : ''}
+          </Text>
+          {built && (
+            <Text size="xs" c="dimmed">
+              {`Built ${built.toLocaleString()} — use the same version on every computer.`}
+            </Text>
+          )}
+        </Stack>
       </Stack>
     </Modal>
   );

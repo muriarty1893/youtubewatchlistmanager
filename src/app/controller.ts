@@ -369,10 +369,11 @@ export function createController(d: ControllerDeps): Controller {
   }
 
   /** Never throws: a failed save is reported, the order in memory stays as it is. */
-  async function saveOrder(order: string[]): Promise<void> {
+  /** Saves Watch Later's custom order as it is now (a save queued earlier never writes an older one). */
+  async function saveOrder(_order?: string[]): Promise<void> {
     later(async () => pushBookmarks());
     try {
-      await d.kv.set(KEYS.order, order);
+      await d.kv.set(KEYS.order, state.customOrder);
     } catch (e) {
       set({ notice: `Couldn't save your custom order: ${serializeError(e).message}` });
     }
@@ -507,7 +508,8 @@ export function createController(d: ControllerDeps): Controller {
 
   function setListOrder(id: string, order: string[]): void {
     set({ listOrders: { ...state.listOrders, [id]: order } });
-    later(() => d.kv.set(listOrderKey(id), order));
+    // the order as it is when the save runs: never an older one
+    later(() => d.kv.set(listOrderKey(id), state.listOrders[id] ?? order));
     later(async () => pushBookmarks());
   }
 
@@ -669,8 +671,12 @@ export function createController(d: ControllerDeps): Controller {
       set({ notice: `Couldn't read what your other computers synced: ${serializeError(e).message}` });
       return;
     }
-    const first = !sharedReady;
-    // only what changed since the last look (the first time: everything)
+    /** keys sync has at all */
+    const had = new Set(Object.entries(values).flatMap(([k, v]) => (v !== undefined ? [k] : [])));
+    // first: this computer joins sync for the first time ever (it merges instead of taking sync's values)
+    const first = !sharedReady && (await d.kv.get<boolean>(KEYS.syncJoined)) !== true;
+    // only what changed since the last look (when starting: everything)
+    const starting = !sharedReady;
     for (const [k, v] of Object.entries(values)) {
       if (v === undefined) continue;
       // our own newer value is still on its way: what sync has now is older
@@ -679,12 +685,15 @@ export function createController(d: ControllerDeps): Controller {
         continue;
       }
       const json = JSON.stringify(v);
-      if (!first && sharedSeen.get(k) === json) values[k as SharedKey] = undefined;
+      if (!starting && sharedSeen.get(k) === json) values[k as SharedKey] = undefined;
       sharedSeen.set(k, json);
     }
 
+    // Joining sync the first time merges: a computer with nothing set up never wipes out one that has
+    // (a fresh install would otherwise send up empty values that every other computer then takes).
+    const isDefault = (v: unknown, def: unknown) => JSON.stringify(v) === JSON.stringify(def);
     const settings = values[SHARED.settings] as Partial<Settings> | undefined;
-    if (settings !== undefined) {
+    if (settings !== undefined && !(first && isDefault({ ...DEFAULT_SETTINGS, ...settings }, DEFAULT_SETTINGS))) {
       set({ settings: { ...DEFAULT_SETTINGS, ...settings } });
       later(() => d.kv.set(KEYS.settings, state.settings));
     }
@@ -696,7 +705,19 @@ export function createController(d: ControllerDeps): Controller {
     }
     const layout = values[SHARED.listLayout] as Partial<ListLayout> | undefined;
     if (layout !== undefined) {
-      set({ listLayout: { ...DEFAULT_LAYOUT, ...layout } });
+      const remote = { ...DEFAULT_LAYOUT, ...layout };
+      const local = state.listLayout;
+      const merged: ListLayout = first
+        ? {
+            sort: remote.sort === DEFAULT_LAYOUT.sort && !remote.desc ? local.sort : remote.sort,
+            desc: remote.sort === DEFAULT_LAYOUT.sort && !remote.desc ? local.desc : remote.desc,
+            parent: { ...local.parent, ...remote.parent },
+            collapsed: [...new Set([...local.collapsed, ...remote.collapsed])],
+            order: remote.order.length > 0 ? remote.order : local.order,
+            pinned: [...new Set([...remote.pinned, ...local.pinned])],
+          }
+        : remote;
+      set({ listLayout: merged });
       later(() => d.kv.set(KEYS.listLayout, state.listLayout));
     }
     const imported = values[SHARED.importedLists] as string[] | undefined;
@@ -708,8 +729,9 @@ export function createController(d: ControllerDeps): Controller {
     }
     const watched = values[SHARED.watched] as string[] | undefined;
     if (watched !== undefined) {
-      set({ watched: new Set(watched) });
-      later(() => d.kv.set(KEYS.watched, watched));
+      const next = first ? new Set([...state.watched, ...watched]) : new Set(watched);
+      set({ watched: next });
+      later(() => d.kv.set(KEYS.watched, [...next]));
     }
     const notes = values[SHARED.notes] as Record<string, VideoNote> | undefined;
     if (notes !== undefined) {
@@ -746,22 +768,39 @@ export function createController(d: ControllerDeps): Controller {
     const orders = values[SHARED.orders] as Record<string, OrderMoves> | undefined;
     sharedReady = true;
     if (orders !== undefined) {
+      // the first time, views sync has no order for keep this computer's (sent up below)
+      const localOnly = first ? Object.keys(state.listOrders).concat('wl').filter((s) => orders[s] === undefined) : [];
       orderMoves = orders;
       applySyncedOrders();
+      for (const scope of localOnly) pushOrder(scope);
     }
     if (first) {
-      // sync had nothing yet: this computer's values go up
-      if (settings === undefined) pushShared(SHARED.settings, state.settings);
-      if (prefs === undefined) pushShared(SHARED.viewPrefs, viewPrefs);
-      if (layout === undefined) pushShared(SHARED.listLayout, state.listLayout);
-      if (imported === undefined) pushShared(SHARED.importedLists, state.imported);
-      if (watched === undefined) pushShared(SHARED.watched, [...state.watched].slice(-MAX_SHARED_WATCHED));
+      // what this computer adds goes up (each only when it differs from what sync has)
+      pushShared(SHARED.settings, state.settings);
+      pushShared(SHARED.viewPrefs, viewPrefs);
+      pushShared(SHARED.listLayout, state.listLayout);
+      pushShared(SHARED.importedLists, state.imported);
+      pushShared(SHARED.watched, [...state.watched].slice(-MAX_SHARED_WATCHED));
       // only sent when it differs from what sync has (this computer's notes joined in)
       pushShared(SHARED.notes, state.notes);
       // the first time, also this computer's own lines (sync may have others already)
       pushBookmarks();
+      later(() => d.kv.set(KEYS.syncJoined, true));
       if (orders === undefined) {
         // sync has no orders yet: this computer's go up
+        if (state.list !== null) pushOrder('wl');
+        for (const id of Object.keys(state.listOrders)) pushOrder(id);
+      }
+    } else if (starting) {
+      // whatever sync doesn't have at all (new in this version, say) goes up from here
+      if (!had.has(SHARED.settings)) pushShared(SHARED.settings, state.settings);
+      if (!had.has(SHARED.viewPrefs)) pushShared(SHARED.viewPrefs, viewPrefs);
+      if (!had.has(SHARED.listLayout)) pushShared(SHARED.listLayout, state.listLayout);
+      if (!had.has(SHARED.importedLists)) pushShared(SHARED.importedLists, state.imported);
+      if (!had.has(SHARED.watched)) pushShared(SHARED.watched, [...state.watched].slice(-MAX_SHARED_WATCHED));
+      if (!had.has(SHARED.notes)) pushShared(SHARED.notes, state.notes);
+      if (!had.has(SHARED.bookmarks)) pushBookmarks();
+      if (!had.has(SHARED.orders)) {
         if (state.list !== null) pushOrder('wl');
         for (const id of Object.keys(state.listOrders)) pushOrder(id);
       }
