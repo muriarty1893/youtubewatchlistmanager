@@ -144,4 +144,33 @@ test('dropping dragged cards on a sidebar list adds them', async () => {
   fireEvent.drop(target, { dataTransfer: dt });
   await act(() => c.idle());
   expect(order(yt, 'PL1')).toEqual(['w1', 'w2']);
+  // dragged from Watch Later: moved, so they leave Watch Later once the list has them
+  expect(order(yt, 'WL')).toEqual(['w3']);
+  expect(c.getState().history[0]).toMatchObject({ kind: 'move', label: 'Move 2 videos to Podcasts' });
+});
+
+test('dragging from a list onto another list only adds', async () => {
+  const yt = twoLists();
+  yt.seedList('PL3', 'Old', ['w1'], { marker: true });
+  const { c, container } = await renderLists(yt);
+  fireEvent.click(within(sidebar()).getByRole('button', { name: /Old/ }));
+  await act(() => c.idle());
+  const data: Record<string, string> = {};
+  const dt = {
+    types: [] as string[],
+    getData: (t: string) => data[t] ?? '',
+    setData: (t: string, v: string) => {
+      data[t] = v;
+      dt.types.push(t);
+    },
+    effectAllowed: 'all',
+    dropEffect: 'none',
+  };
+  fireEvent.dragStart(container.querySelector('[data-video-id="w1"]') as HTMLElement, { dataTransfer: dt });
+  const target = within(sidebar()).getByRole('button', { name: /Podcasts/ });
+  fireEvent.dragOver(target, { dataTransfer: dt });
+  fireEvent.drop(target, { dataTransfer: dt });
+  await act(() => c.idle());
+  expect(order(yt, 'PL1')).toEqual(['w1']);
+  expect(order(yt, 'WL')).toEqual(['w1', 'w2', 'w3']);
 });

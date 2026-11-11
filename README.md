@@ -52,8 +52,11 @@ account. So they're on every computer with the manager, and in the YouTube app o
 - **Make a list:** select videos, then **Add to list ▾ → New list…**. YouTube creates playlists
   together with their first videos, so **+ New list** in the sidebar keeps the name here
   ("Empty") until you add videos to it. A new list shows "Creating…" until YouTube confirms it.
-- **Add videos:** **Add to list ▾** (or `L`) for the selection, tick one or more lists. You can
-  also drag cards onto a list in the sidebar. A video already in a list is never added twice.
+- **Add videos:** **Add to list ▾** (or `L`) for the selection, tick one or more lists. A video
+  already in a list is never added twice.
+- **Drag to a list:** dragging cards from Watch Later onto a list in the sidebar **moves** them: they
+  leave Watch Later once YouTube has confirmed they're in the list. Dragging from a list onto
+  another list only adds them.
 - **Move out of Watch Later:** turn on **Also remove from Watch Later** in the menu. The videos
   are added to the lists first; they're removed from Watch Later only once YouTube has confirmed
   the adds. If an add fails, nothing is removed. One Undo reverses the whole move.

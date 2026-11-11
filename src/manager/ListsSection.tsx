@@ -54,7 +54,8 @@ export function ListsSection({ controller, state }: { controller: Controller; st
       if (ids.length === 0) return;
       e.preventDefault();
       e.stopPropagation();
-      void controller.addToLists(ids, [target]);
+      // dragged out of Watch Later: a move (removed from Watch Later once the list has them)
+      void controller.addToLists(ids, [target], { removeFromWatchLater: state.source.kind === 'wl' });
     },
   });
 
