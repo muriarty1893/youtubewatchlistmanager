@@ -21,6 +21,10 @@ export interface ShortcutArgs {
   searchRef: RefObject<HTMLInputElement | null>;
   /** adds a bookmark line above the selected or focused video */
   addDivider?: (() => void) | undefined;
+  /** opens the note and tags editor for the selected (or focused) videos */
+  openNote?: (() => void) | undefined;
+  /** opens the right-click menu for the focused video */
+  openMenu?: (() => void) | undefined;
   /** marks videos watched (or not, if they all are) */
   markWatched?: ((videoIds: string[]) => void) | undefined;
   /** a dialog, triage or the drawer is open */
@@ -40,6 +44,11 @@ export function useShortcuts(a: ShortcutArgs) {
       return;
     }
     if (a.blocked) return;
+    if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) {
+      e.preventDefault();
+      a.openMenu?.();
+      return;
+    }
     if (e.repeat && e.key === 'Delete') return;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
     if (e.ctrlKey || e.metaKey) {
@@ -106,6 +115,12 @@ export function useShortcuts(a: ShortcutArgs) {
         }
         break;
       }
+      case 'n':
+        if (a.openNote) {
+          e.preventDefault();
+          a.openNote();
+        }
+        break;
       case 'h':
         e.preventDefault();
         void a.controller.openSource({ kind: 'home' });

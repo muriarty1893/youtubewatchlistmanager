@@ -13,6 +13,9 @@ export const SHARED = {
   /** bookmark lines: their names and where they go */
   bookmarks: 'wlm.s.bookmarks',
   watched: 'wlm.s.watched',
+  notes: 'wlm.s.notes',
+  /** custom orders, as the moves away from each view's default order */
+  orders: 'wlm.s.orders',
 } as const;
 
 export type SharedKey = (typeof SHARED)[keyof typeof SHARED];
@@ -65,6 +68,16 @@ export function chromeSyncKV(): KV {
     },
     async setMany(values) {
       await browser.storage.sync.set(values);
+    },
+    onChange(fn) {
+      const listener = (_changes: unknown, area: string) => {
+        if (area === 'sync') fn();
+      };
+      browser.storage.onChanged.addListener(listener);
+      return () => browser.storage.onChanged.removeListener(listener);
+    },
+    async usage() {
+      return { used: await browser.storage.sync.getBytesInUse(null), quota: browser.storage.sync.QUOTA_BYTES ?? 102400 };
     },
   };
 }

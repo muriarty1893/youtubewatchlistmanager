@@ -1,5 +1,6 @@
 // Settings (the header's gear): how lists sync and move, and the layout.
-import { Button, Modal, SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
+import { Button, Modal, Progress, SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
+import { useEffect, useState } from 'react';
 import { IconKeyboard } from '@tabler/icons-react';
 import { ARCHIVE_NAME, type AppState, type Controller } from '../app/controller';
 
@@ -13,6 +14,11 @@ export interface SettingsModalProps {
 
 export function SettingsModal({ opened, onClose, controller, state, onShortcuts }: SettingsModalProps) {
   const s = state.settings;
+  const [usage, setUsage] = useState<{ used: number; quota: number } | null>(null);
+  useEffect(() => {
+    if (opened) void controller.syncUsage().then(setUsage);
+  }, [opened, controller]);
+  const kb = (n: number) => `${Math.ceil(n / 1024)} KB`;
   return (
     <Modal opened={opened} onClose={onClose} title="Settings" centered radius="lg" closeButtonProps={{ 'aria-label': 'Close' }}>
       <Stack gap="lg">
@@ -72,6 +78,25 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
             ]}
             style={{ alignSelf: 'flex-start' }}
           />
+        </Stack>
+        <Stack gap={6}>
+          <Text size="sm" fw={500}>
+            Sync to your other computers
+          </Text>
+          <Text size="xs" c="dimmed">
+            Bookmarks, notes and tags, custom orders, sorts, list layout and pins, imported lists, watched marks and these settings follow you through
+            Chrome sync (same Google account in Chrome, with sync and Extensions on). Lists and their videos live on YouTube.
+          </Text>
+          {usage !== null ? (
+            <>
+              <Progress value={(usage.used / usage.quota) * 100} color={usage.used / usage.quota > 0.85 ? 'red' : 'teal'} aria-label="Sync storage used" />
+              <Text size="xs" c="dimmed">{`${kb(usage.used)} of ${kb(usage.quota)} used`}</Text>
+            </>
+          ) : (
+            <Text size="xs" c="dimmed">
+              Not available here.
+            </Text>
+          )}
         </Stack>
         <Button variant="subtle" color="gray" leftSection={<IconKeyboard size={16} />} onClick={onShortcuts} style={{ alignSelf: 'flex-start' }}>
           Keyboard shortcuts

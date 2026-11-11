@@ -1,6 +1,6 @@
 import { Button } from '@mantine/core';
 import { IconChevronDown, IconPlaylistAdd } from '@tabler/icons-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent, type MouseEvent as ReactMouseEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord, Row, Source } from '../app/types';
 import { NO_FILTERS, isFiltered, type ViewQuery } from '../view/query';
@@ -23,8 +23,10 @@ import type { BookmarkLink } from './dashboard';
 import { fmt, watchUrl } from './format';
 import { copyText } from './clipboard';
 import type { RowActions } from './VideoActions';
+import { NoteModal } from './NoteModal';
+import { VideoMenu } from './VideoMenu';
 import { isTypingTarget } from './keyboard';
-import { marksByVideo, removingIds } from './listMarks';
+import { duplicatesOf, marksByVideo, removingIds } from './listMarks';
 import { Header } from './Header';
 import { SettingsModal } from './SettingsModal';
 import { ShortcutsModal } from './ShortcutsModal';
@@ -77,6 +79,10 @@ export function App({ controller, transport, initialRect }: AppProps) {
   /** naming a new bookmark line (where it goes), or renaming one */
   const [nameDialog, setNameDialog] = useState<{ kind: 'add'; place: 'top' | { before: string } } | { kind: 'rename'; id: string } | null>(null);
   const [jump, setJump] = useState<{ id: string; n: number } | null>(null);
+  /** the videos whose note and tags are being edited */
+  const [noteFor, setNoteFor] = useState<Array<{ videoId: string; title: string }> | null>(null);
+  /** the right-click menu: where, and on which videos */
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number; rows: Row[] } | null>(null);
   const [addMenu, setAddMenu] = useState(false);
   const closeAddResult = useCallback(() => setAddResult(null), []);
 
@@ -129,9 +135,20 @@ export function App({ controller, transport, initialRect }: AppProps) {
     openShortcuts: () => setPanel('shortcuts'),
     searchRef,
     addDivider: () => addDivider(),
+    openNote: () => {
+      const rows = targetRows(focusedId);
+      if (rows.length > 0) setNoteFor(rows.map((r) => ({ videoId: r.videoId, title: r.title })));
+    },
+    openMenu: () => {
+      if (focusedId === null) return;
+      const el = rootRef.current?.querySelector<HTMLElement>(`[data-entry-id="${CSS.escape(focusedId)}"]`);
+      const r = el?.getBoundingClientRect();
+      const rows = targetRows(focusedId);
+      if (rows.length > 0) setMenuAt({ x: r ? r.left + 24 : 200, y: r ? r.top + 24 : 200, rows });
+    },
     markWatched: (videoIds: string[]) => controller.markWatched(videoIds),
     blocked:
-      confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null || addMenu || panel !== null || nameDialog !== null,
+      confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null || addMenu || panel !== null || nameDialog !== null || noteFor !== null || menuAt !== null,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -186,6 +203,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
   };
 
   const marks = useMemo(() => marksByVideo(state), [state.lists, state.listData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dupes = useMemo(() => duplicatesOf(state), [state.list, state.lists, state.listData, state.pendingRemoval, state.operations]); // eslint-disable-line react-hooks/exhaustive-deps
   const removing = useMemo(() => removingIds(state), [state.source, state.pendingRemoval, state.operations]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bookmark lines show in the custom order; videos and lines can be dragged when nothing is filtered
@@ -251,6 +269,37 @@ export function App({ controller, transport, initialRect }: AppProps) {
     setJump((j) => ({ id: b.id, n: (j?.n ?? 0) + 1 }));
   };
 
+  /** What an action on `entryId` covers: the selection when the video is in it, else the video. */
+  function targetRows(entryId: string | null): Row[] {
+    const rows = controller.visible().filter((r) => !r.adding);
+    const sel = controller.getState().selection.ids;
+    if (entryId !== null && sel.has(entryId)) return rows.filter((r) => sel.has(r.entryId));
+    if (entryId === null) return sel.size > 0 ? rows.filter((r) => sel.has(r.entryId)) : [];
+    return rows.filter((r) => r.entryId === entryId);
+  }
+
+  /** Moves videos to the top or bottom of the open view's order. */
+  const moveRows = (rows: Row[], to: 'top' | 'bottom') => {
+    const s = controller.getState().source;
+    if (s.kind === 'list') {
+      const ids = rows.map((r) => r.entryId);
+      if (controller.getState().query.sort === 'youtube') controller.moveInList(s.id, ids, to);
+      else controller.moveInListOrder(s.id, ids, to);
+    } else if (s.kind === 'wl') controller.move(rows.map((r) => r.videoId), to);
+  };
+
+  /** Right-click on a video: the menu at the pointer. */
+  const onContextMenu = (e: ReactMouseEvent<HTMLElement>) => {
+    const el = (e.target as HTMLElement).closest<HTMLElement>('[data-entry-id]');
+    const entryId = el?.dataset.entryId;
+    if (!entryId || entryId.startsWith('adding:')) return;
+    const rows = targetRows(entryId);
+    if (rows.length === 0) return;
+    e.preventDefault();
+    setFocusedId(entryId);
+    setMenuAt({ x: e.clientX, y: e.clientY, rows });
+  };
+
   /** A new bookmark line: above the first selected video, else the focused one, else at the top. */
   function addDivider() {
     if (!showDividers) {
@@ -274,6 +323,10 @@ export function App({ controller, transport, initialRect }: AppProps) {
         else controller.removeFromList(listId, [entryId]);
       },
       deleteFrom: openTitle,
+      onNote: (videoId) => {
+        const r = controller.visible().find((x) => x.videoId === videoId);
+        setNoteFor([{ videoId, title: r?.title ?? videoId }]);
+      },
     };
   }, [controller, srcNow, openTitle]);
   const renameDivider = useCallback((id: string) => setNameDialog({ kind: 'rename', id }), []);
@@ -294,6 +347,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     onRenameDivider: renameDivider,
     onDeleteDivider: deleteDivider,
     actions,
+    dupes,
     jump,
   };
 
@@ -363,7 +417,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
         <aside className={classes.sidebar} aria-label="Sidebar">
           <Sidebar controller={controller} state={state} />
         </aside>
-        <main className={classes.main}>
+        <main className={classes.main} onContextMenu={onContextMenu}>
           <Banners controller={controller} state={state} />
           {src.kind === 'home' ? (
             <Dashboard controller={controller} state={state} onOpen={openFromHome} onBookmark={openBookmark} />
@@ -507,6 +561,40 @@ export function App({ controller, transport, initialRect }: AppProps) {
           closeListDialog();
         }}
         onClose={closeListDialog}
+      />
+      <NoteModal
+        videos={noteFor}
+        state={state}
+        controller={controller}
+        onClose={() => {
+          setNoteFor(null);
+          rootRef.current?.focus();
+        }}
+      />
+      <VideoMenu
+        at={menuAt}
+        state={state}
+        onClose={() => {
+          setMenuAt(null);
+          rootRef.current?.focus();
+        }}
+        onOpen={(r) => window.open(watchUrl(r.videoId), '_blank', 'noopener')}
+        onCopy={(rows) => {
+          void copyText(rows.map((r) => watchUrl(r.videoId)).join('\n')).then((ok) =>
+            setAddResult(ok ? { text: rows.length === 1 ? 'Link copied' : `${fmt(rows.length)} links copied`, problem: false } : { text: "Couldn't copy", problem: true }),
+          );
+        }}
+        onWatched={(rows, on) => controller.markWatched(rows.map((r) => r.videoId), on)}
+        onNote={(rows) => setNoteFor(rows.map((r) => ({ videoId: r.videoId, title: r.title })))}
+        onAddToList={(rows, listId, move) => {
+          void controller.addToLists(rows.map((r) => r.videoId), [{ listId }], { removeFromWatchLater: move }).then((r) => {
+            if ('error' in r) setAddResult({ text: r.error, problem: true });
+          });
+        }}
+        onBookmark={showDividers ? (r) => setNameDialog({ kind: 'add', place: { before: orderKey(r) } }) : undefined}
+        onMove={src.kind === 'wl' || src.kind === 'list' ? moveRows : undefined}
+        onRemove={(rows) => requestRemoveSelected(rows.map((r) => r.entryId))}
+        removeFrom={openTitle}
       />
       <MoveListModal
         opened={listDialog === 'move' && openList !== undefined}

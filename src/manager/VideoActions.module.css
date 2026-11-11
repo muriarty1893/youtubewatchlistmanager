@@ -4,3 +4,6 @@
 :global([data-entry-id]:hover) .btn, :global([data-entry-id][data-focused='true']) .btn { opacity: 1; }
 @media (hover: none) { .btn { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .btn { transition: none; } }
+.note { display: inline-grid; place-items: center; color: var(--wlm-amber, #f2b54a); flex: none; border-radius: 4px; }
+.note:focus-visible { outline: 2px solid var(--wlm-teal); }
+.tag { cursor: pointer; text-transform: none; flex: none; max-width: 90px; }

@@ -43,6 +43,8 @@ export interface VideoViewProps {
   onDropAt: (data: DataTransfer, key: string | null) => void;
   onRenameDivider: (id: string) => void;
   onDeleteDivider: (id: string) => void;
+  /** videos in more than one place → where */
+  dupes?: Map<string, string[]> | undefined;
   /** the buttons under each video */
   actions?: RowActions | undefined;
   /** a bookmark to scroll to (n changes on every jump) */
@@ -209,6 +211,8 @@ export function VideoGrid(p: VideoViewProps) {
                   dropBefore={dropTarget === e.entryId}
                   watched={state.watched.has(e.videoId)}
                   actions={p.actions}
+                  places={p.dupes?.get(e.videoId)}
+                  note={state.notes[e.videoId]}
                   onCheck={onCheck}
                 />
               ))}

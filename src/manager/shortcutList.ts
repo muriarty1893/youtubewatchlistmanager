@@ -13,6 +13,8 @@ export const MAIN_SHORTCUTS: Shortcut[] = [
   [['Delete'], 'Remove selected (from the open list, in a list)'],
   [['L'], 'Add selected to a list'],
   [['W'], 'Mark the selected (or focused) video watched / not watched'],
+  [['N'], 'Note and tags for the selected (or focused) video'],
+  [['Menu', 'Shift+F10'], 'Open the menu of the focused video (or right-click it)'],
   [['B'], 'Add a bookmark line above the selected or focused video'],
   [['Ctrl+Z'], 'Undo the last change'],
   [['Ctrl+V'], 'Add copied YouTube links'],

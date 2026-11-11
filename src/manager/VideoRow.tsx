@@ -4,6 +4,9 @@ import { memo } from 'react';
 import type { Row } from '../app/types';
 import { formatDuration, thumbFor, watchUrl } from './format';
 import type { ListMark } from './listMarks';
+import { DupBadge } from './DupBadge';
+import { NoteChips } from './NoteChips';
+import type { VideoNote } from '../view/query';
 import { ListMarks } from './ListMarks';
 import type { RowPending } from './VideoCard';
 import classes from './VideoRow.module.css';
@@ -21,10 +24,13 @@ export interface VideoRowProps {
   dropBefore: boolean;
   watched?: boolean;
   actions?: RowActions | undefined;
+  /** where the video is, when it is in more than one place */
+  places?: string[] | undefined;
+  note?: VideoNote | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, isNew, focused, canReorder, dropBefore, watched = false, actions, onCheck }: VideoRowProps) {
+export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, isNew, focused, canReorder, dropBefore, watched = false, actions, places, note, onCheck }: VideoRowProps) {
   return (
     <div
       className={classes.row}
@@ -77,6 +83,8 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
             </Badge>
           )}
           <ListMarks marks={marks} />
+          {places && <DupBadge places={places} />}
+          <NoteChips note={note} onOpen={actions ? () => actions.onNote(e.videoId) : undefined} />
         </div>
       </div>
       <span className={classes.num}>{formatDuration(e.durationSec)}</span>

@@ -9,8 +9,9 @@ import { DEFAULT_LAYOUT, nest, placeBefore, type ListLayout, type ListSort } fro
 import { createQueue } from '../queue/queue';
 import { KEYS, listKey, listOrderKey, type KV } from '../store/kv';
 import { MAX_SHARED_WATCHED, SHARED, getShared, setShared, type SharedBookmark, type SharedKey } from '../store/shared';
+import { decodeOrder, encodeOrder, type OrderMoves } from '../order/compact';
 import { createSync, type Sync } from '../sync/sync';
-import { EMPTY_QUERY, applyView, type SortKey, type ViewQuery } from '../view/query';
+import { EMPTY_QUERY, applyView, cleanTag, type SortKey, type VideoNote, type ViewQuery } from '../view/query';
 import { emptySelection, prune, selectAll, selectRange, setRange, toggle, type Selection } from '../view/selection';
 import type { WatchLaterApi } from '../youtube/api';
 import { serializeError, type SerializedWlmError } from '../youtube/errors';
@@ -117,6 +118,8 @@ export interface AppState {
   imported: string[];
   /** videos the user marked as watched */
   watched: ReadonlySet<string>;
+  /** the user's notes and tags, by videoId */
+  notes: Readonly<Record<string, VideoNote>>;
 }
 
 /** A view's sort, remembered per view (Watch Later, each list, each draft). */
@@ -187,10 +190,16 @@ export interface Controller {
   importable(): Promise<PlaylistSummary[] | { error: string }>;
   /** Makes these playlists lists (nothing is written to YouTube). */
   importLists(ids: string[]): Promise<{ imported: number } | { error: string }>;
+  /** How full the storage synced to the user's other computers is (null: no sync). */
+  syncUsage(): Promise<{ used: number; quota: number } | null>;
   /** Stops showing an imported list here (the playlist stays on YouTube). */
   forgetList(id: string): void;
   /** Marks videos watched (or not); with no `on`, watched unless they all already are. */
   markWatched(videoIds: string[], on?: boolean): void;
+  /** Sets a video's note and tags (empty ones are removed). */
+  setNote(videoId: string, note: VideoNote): void;
+  /** Adds tags to several videos (or takes them off). */
+  tagVideos(videoIds: string[], tags: string[], remove?: boolean): void;
   start(): Promise<void>;
   refresh(force?: boolean): Promise<void>;
   refreshIfStale(maxAgeMs?: number): Promise<void>;
@@ -340,6 +349,7 @@ export function createController(d: ControllerDeps): Controller {
     listLayout: DEFAULT_LAYOUT,
     imported: [],
     watched: new Set(),
+    notes: {},
   };
   /** each view's last sort (saved as wlm.viewPrefs) */
   let viewPrefs: Record<string, ViewPref> = {};
@@ -386,7 +396,7 @@ export function createController(d: ControllerDeps): Controller {
     const firstTime = state.customOrder.length === 0 && state.list === null;
     const r = reconcileOrder(opts.orderOverride ?? state.customOrder, list.entries);
     const { newIds } = r;
-    const order = placeBookmarks('wl', r.order);
+    const order = syncedOrder('wl', placeBookmarks('wl', r.order), list.entries);
     const ids = new Set(list.entries.map((e) => e.entryId));
     set({
       list,
@@ -490,7 +500,7 @@ export function createController(d: ControllerDeps): Controller {
   /** A list's custom order after its videos changed: new ones on top, newest first; gone ones out. */
   function reconcileListOrder(id: string, data: CachedList): void {
     const before = state.listOrders[id] ?? [];
-    const order = placeBookmarks(id, reconcileOrder(before, data.entries, { keyOf: (e) => e.entryId, newAt: 'bottom' }).order);
+    const order = syncedOrder(id, placeBookmarks(id, reconcileOrder(before, data.entries, { keyOf: (e) => e.entryId, newAt: 'bottom' }).order));
     if (order.length === before.length && order.every((x, i) => x === before[i])) return;
     setListOrder(id, order);
   }
@@ -570,6 +580,75 @@ export function createController(d: ControllerDeps): Controller {
     return out;
   }
 
+  function saveNotes(notes: Record<string, VideoNote>): void {
+    set({ notes });
+    later(() => d.kv.set(KEYS.notes, notes));
+    pushShared(SHARED.notes, notes);
+  }
+
+  /** custom orders as synced: each view's moves away from its default order */
+  let orderMoves: Record<string, OrderMoves> = {};
+
+  /** A view's default order: Watch Later in YouTube's order; a list newest added first. null: not loaded. */
+  function defaultOrderOf(scope: string, wlEntries?: Entry[]): string[] | null {
+    if (scope === 'wl') {
+      const es = wlEntries ?? state.list?.entries;
+      return es === undefined ? null : [...es].sort((a, b) => a.position - b.position).map((e) => e.videoId);
+    }
+    const data = state.listData[scope];
+    return data === undefined ? null : [...data.entries].sort((a, b) => b.position - a.position).map((e) => e.entryId);
+  }
+
+  /** After the user reordered a view: its moves go to the other computers. */
+  function pushOrder(scope: string): void {
+    if (d.shared === undefined || !sharedReady) return;
+    const defaults = defaultOrderOf(scope);
+    const order = scope === 'wl' ? state.customOrder : state.listOrders[scope];
+    if (defaults === null || order === undefined) return;
+    const moves = encodeOrder(order, defaults);
+    const next = { ...orderMoves };
+    if (moves.length > 0) next[scope] = moves;
+    else delete next[scope];
+    orderMoves = next;
+    pushShared(SHARED.orders, orderMoves);
+  }
+
+  /** A view's order as the other computers left it (its bookmark lines put back in). */
+  function syncedOrder(scope: string, order: string[], wlEntries?: Entry[]): string[] {
+    if (d.shared === undefined || !sharedReady || orderMoves[scope] === undefined) return order;
+    const defaults = defaultOrderOf(scope, wlEntries);
+    if (defaults === null) return order;
+    const lines = order.filter(isDivider);
+    let out = decodeOrder(orderMoves[scope] ?? [], defaults);
+    // this computer's lines: back above the same video they were above
+    for (const t of lines) {
+      const i = order.indexOf(t);
+      const below = order.slice(i + 1).find((x) => !isDivider(x));
+      const at = below === undefined ? -1 : out.indexOf(below);
+      out = at === -1 ? [...out, t] : [...out.slice(0, at), t, ...out.slice(at)];
+    }
+    return placeBookmarks(scope, out);
+  }
+
+  /** Puts the synced orders into every loaded view. */
+  function applySyncedOrders(): void {
+    if (state.list !== null) {
+      const next = syncedOrder('wl', state.customOrder);
+      if (next.join() !== state.customOrder.join()) {
+        set({ customOrder: next });
+        later(() => d.kv.set(KEYS.order, next));
+      }
+    }
+    for (const [id, order] of Object.entries(state.listOrders)) {
+      if (state.listData[id] === undefined) continue;
+      const next = syncedOrder(id, order);
+      if (next.join() !== order.join()) {
+        set({ listOrders: { ...state.listOrders, [id]: next } });
+        later(() => d.kv.set(listOrderKey(id), next));
+      }
+    }
+  }
+
   /** Reads what the other computers synced and uses it; the first time, sends up what is here if sync is empty. */
   async function pullShared(): Promise<void> {
     const shared = d.shared;
@@ -583,8 +662,14 @@ export function createController(d: ControllerDeps): Controller {
       set({ notice: `Couldn't read what your other computers synced: ${serializeError(e).message}` });
       return;
     }
-    for (const [k, v] of Object.entries(values)) if (v !== undefined) sharedSeen.set(k, JSON.stringify(v));
     const first = !sharedReady;
+    // only what changed since the last look (the first time: everything)
+    for (const [k, v] of Object.entries(values)) {
+      if (v === undefined) continue;
+      const json = JSON.stringify(v);
+      if (!first && sharedSeen.get(k) === json) values[k as SharedKey] = undefined;
+      sharedSeen.set(k, json);
+    }
 
     const settings = values[SHARED.settings] as Partial<Settings> | undefined;
     if (settings !== undefined) {
@@ -614,6 +699,13 @@ export function createController(d: ControllerDeps): Controller {
       set({ watched: new Set(watched) });
       later(() => d.kv.set(KEYS.watched, watched));
     }
+    const notes = values[SHARED.notes] as Record<string, VideoNote> | undefined;
+    if (notes !== undefined) {
+      // the first time, this computer's notes join the synced ones
+      const merged = first ? { ...state.notes, ...notes } : notes;
+      set({ notes: merged });
+      later(() => d.kv.set(KEYS.notes, merged));
+    }
     const marks = values[SHARED.bookmarks] as Record<string, SharedBookmark> | undefined;
     if (marks !== undefined) {
       bookmarkMap = { ...marks };
@@ -639,7 +731,12 @@ export function createController(d: ControllerDeps): Controller {
       }
     }
 
+    const orders = values[SHARED.orders] as Record<string, OrderMoves> | undefined;
     sharedReady = true;
+    if (orders !== undefined) {
+      orderMoves = orders;
+      applySyncedOrders();
+    }
     if (first) {
       // sync had nothing yet: this computer's values go up
       if (settings === undefined) pushShared(SHARED.settings, state.settings);
@@ -647,8 +744,15 @@ export function createController(d: ControllerDeps): Controller {
       if (layout === undefined) pushShared(SHARED.listLayout, state.listLayout);
       if (imported === undefined) pushShared(SHARED.importedLists, state.imported);
       if (watched === undefined) pushShared(SHARED.watched, [...state.watched].slice(-MAX_SHARED_WATCHED));
+      // only sent when it differs from what sync has (this computer's notes joined in)
+      pushShared(SHARED.notes, state.notes);
       // the first time, also this computer's own lines (sync may have others already)
       pushBookmarks();
+      if (orders === undefined) {
+        // sync has no orders yet: this computer's go up
+        if (state.list !== null) pushOrder('wl');
+        for (const id of Object.keys(state.listOrders)) pushOrder(id);
+      }
     }
   }
 
@@ -913,6 +1017,7 @@ export function createController(d: ControllerDeps): Controller {
     // anything that came in since stays on top, in its order
     const inOut = new Set(out);
     setListOrder(pid, [...rest.filter((x) => !inOut.has(x)), ...out]);
+    pushOrder(pid);
   }
 
   async function finishedListEdit(op: Operation): Promise<void> {
@@ -1409,6 +1514,7 @@ export function createController(d: ControllerDeps): Controller {
     data: CachedList | undefined;
     listOrder: string[] | undefined;
     watched: ReadonlySet<string>;
+    notes: AppState['notes'];
     ops: Operation[];
     out: Row[];
   } | null = null;
@@ -1426,13 +1532,14 @@ export function createController(d: ControllerDeps): Controller {
       memo.data === data &&
       memo.listOrder === listOrder &&
       memo.watched === state.watched &&
+      memo.notes === state.notes &&
       memo.ops === ops
     ) {
       return memo.out;
     }
     let out: Row[] = [];
     if (source.kind === 'wl') {
-      out = list === null ? [] : applyView(list.entries, query, customOrder, undefined, state.watched).map(wlRow);
+      out = list === null ? [] : applyView(list.entries, query, customOrder, undefined, state.watched, state.notes).map(wlRow);
     } else if (source.kind === 'list' && data !== undefined) {
       const inWl = new Map((list?.entries ?? []).map((e) => [e.videoId, e.entryId]));
       const rows: Row[] = data.entries.map((e) => ({ ...e, wlEntryId: inWl.get(e.videoId) ?? null }));
@@ -1454,9 +1561,9 @@ export function createController(d: ControllerDeps): Controller {
         }
       }
       // "Custom order" is the list's own (newest added on top); "YouTube order" is the playlist's
-      out = applyView(rows, { ...query, oldestN: null }, listOrder ?? [], (e) => e.entryId, state.watched);
+      out = applyView(rows, { ...query, oldestN: null }, listOrder ?? [], (e) => e.entryId, state.watched, state.notes);
     }
-    memo = { list, query, order: customOrder, source, data, listOrder, watched: state.watched, ops, out };
+    memo = { list, query, order: customOrder, source, data, listOrder, watched: state.watched, notes: state.notes, ops, out };
     return out;
   }
 
@@ -1680,12 +1787,14 @@ export function createController(d: ControllerDeps): Controller {
       ]);
       set({ customOrder: order ?? [], history: hist, backups: backs });
       if (cached !== null) applyList(cached);
-      const [savedSettings, prefs, dividerNames, watched] = await Promise.all([
+      const [savedSettings, prefs, dividerNames, watched, notes] = await Promise.all([
         d.kv.get<Partial<Settings>>(KEYS.settings),
         d.kv.get<Record<string, ViewPref>>(KEYS.viewPrefs),
         d.kv.get<Record<string, string>>(KEYS.dividers),
         d.kv.get<string[]>(KEYS.watched),
+        d.kv.get<Record<string, VideoNote>>(KEYS.notes),
       ]);
+      if (notes !== undefined) set({ notes });
       if (watched !== undefined) set({ watched: new Set(watched) });
       if (savedSettings !== undefined) set({ settings: { ...DEFAULT_SETTINGS, ...savedSettings } });
       viewPrefs = prefs ?? {};
@@ -1715,6 +1824,15 @@ export function createController(d: ControllerDeps): Controller {
       }
       // what the user's other computers synced: settings, sorts, lists layout, bookmarks, watched
       await pullShared();
+      // and from now on, as they change (a little later, so a burst of changes is read once)
+      let pending: ReturnType<typeof setTimeout> | null = null;
+      d.shared?.onChange?.(() => {
+        if (pending !== null) return;
+        pending = setTimeout(() => {
+          pending = null;
+          later(() => pullShared());
+        }, 800);
+      });
       try {
         const paused = await queue.resume();
         set({ paused });
@@ -1901,6 +2019,7 @@ export function createController(d: ControllerDeps): Controller {
       const order = moveIds(before, entryIds, to);
       if (order.every((x, i) => x === before[i])) return;
       setListOrder(listId, order);
+      pushOrder(listId);
       later(async () => {
         await history.record({
           opId: d.newId(),
@@ -2049,6 +2168,31 @@ export function createController(d: ControllerDeps): Controller {
       if (mark && state.settings.archiveWatched && playlists !== undefined) later(() => archive(ids));
     },
 
+    setNote(videoId, note) {
+      const text = note.text?.trim() ?? '';
+      const tags = [...new Set((note.tags ?? []).map(cleanTag).filter((t) => t !== ''))];
+      const { [videoId]: _, ...rest } = state.notes;
+      saveNotes(text === '' && tags.length === 0 ? rest : { ...rest, [videoId]: { ...(text ? { text } : {}), ...(tags.length ? { tags } : {}) } });
+    },
+
+    tagVideos(videoIds, tags, remove = false) {
+      const clean = tags.map(cleanTag).filter((t) => t !== '');
+      if (clean.length === 0) return;
+      const next = { ...state.notes };
+      for (const v of new Set(videoIds)) {
+        const cur = next[v] ?? {};
+        const have = new Set(cur.tags ?? []);
+        for (const t of clean) {
+          if (remove) have.delete(t);
+          else have.add(t);
+        }
+        const n: VideoNote = { ...(cur.text ? { text: cur.text } : {}), ...(have.size ? { tags: [...have] } : {}) };
+        if (n.text === undefined && n.tags === undefined) delete next[v];
+        else next[v] = n;
+      }
+      saveNotes(next);
+    },
+
     undoTarget,
 
     undo(opId) {
@@ -2084,6 +2228,7 @@ export function createController(d: ControllerDeps): Controller {
           setListOrder(pid, [...kept, ...extra]);
           const data = state.listData[pid];
           if (data !== undefined) reconcileListOrder(pid, data);
+          pushOrder(pid);
         }
         later(async () => {
           await history.markUndone(rec.opId);
@@ -2096,6 +2241,7 @@ export function createController(d: ControllerDeps): Controller {
         const kept = (rec.orderBefore ?? now).filter((x) => !isDivider(x) || now.includes(x));
         const order = [...kept, ...now.filter((x) => isDivider(x) && !kept.includes(x))];
         set({ customOrder: order });
+        pushOrder('wl');
         later(async () => {
           await saveOrder(order);
           await history.markUndone(rec.opId);
@@ -2131,6 +2277,7 @@ export function createController(d: ControllerDeps): Controller {
       const before = state.customOrder;
       const order = moveIds(before, videoIds, to);
       set({ customOrder: order });
+      pushOrder('wl');
       later(async () => {
         await saveOrder(order);
         await history.record({ opId: d.newId(), kind: 'reorder', at: d.now(), label: `Reorder ${plural(videoIds.length, 'video')}`, items: [], orderBefore: before });
@@ -2170,5 +2317,14 @@ export function createController(d: ControllerDeps): Controller {
     },
 
     runExclusive: (fn) => exclusive(fn),
+
+    async syncUsage() {
+      if (d.shared?.usage === undefined) return null;
+      try {
+        return await d.shared.usage();
+      } catch {
+        return null;
+      }
+    },
   };
 }

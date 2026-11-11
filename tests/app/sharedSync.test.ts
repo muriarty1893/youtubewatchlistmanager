@@ -95,3 +95,51 @@ test("the first time a computer syncs, its own bookmarks join the others' instea
   await a.c.refreshIfStale();
   expect(a.c.getState().dividers).toMatchObject({ [fromA]: 'From A', [fromB]: 'From B' });
 });
+
+test('custom orders and notes sync, small: only the moved videos are sent', async () => {
+  const { pc } = twoComputers();
+  const a = pc();
+  await a.c.start();
+  a.c.move(['w3'], 'top');
+  await a.c.openSource({ kind: 'list', id: 'PL1' });
+  a.c.moveInListOrder('PL1', [a.listEntry('PL1', 'a')], 'top');
+  a.c.setNote('w1', { text: 'start at 12:00', tags: ['Rust', '#learn'] });
+  a.c.tagVideos(['w2', 'w3'], ['learn']);
+  await a.c.idle();
+
+  const b = pc();
+  await b.c.start();
+  await b.c.idle();
+  expect(b.c.getState().customOrder).toEqual(['w3', 'w1', 'w2']);
+  await b.c.openSource({ kind: 'list', id: 'PL1' });
+  expect(b.c.visible().map((r) => r.videoId)).toEqual(['a', 'c', 'b']);
+  expect(b.c.getState().notes).toEqual({ w1: { text: 'start at 12:00', tags: ['rust', 'learn'] }, w2: { tags: ['learn'] }, w3: { tags: ['learn'] } });
+  b.c.setQuery({ search: '12:00' });
+  b.c.setQuery({ search: '' });
+  await b.c.openSource({ kind: 'wl' });
+  b.c.setQuery({ tags: ['rust'] });
+  expect(b.c.visible().map((r) => r.videoId)).toEqual(['w1']);
+
+  // B reorders; A sees it when it comes back
+  b.c.move(['w1'], 'top');
+  await b.c.idle();
+  await a.c.refreshIfStale();
+  expect(a.c.getState().customOrder).toEqual(['w1', 'w3', 'w2']);
+});
+
+test('notes and tags are searchable and filterable', async () => {
+  const { pc } = twoComputers();
+  const a = pc();
+  await a.c.start();
+  a.c.setNote('w2', { text: 'Recommended by Ali' });
+  a.c.tagVideos(['w1', 'w3'], ['cooking']);
+  a.c.setQuery({ search: 'ali' });
+  expect(a.c.visible().map((r) => r.videoId)).toEqual(['w2']);
+  a.c.setQuery({ search: '#cooking' });
+  expect(a.c.visible().map((r) => r.videoId).sort()).toEqual(['w1', 'w3']);
+  a.c.tagVideos(['w1'], ['cooking'], true);
+  a.c.setQuery({ search: '', tags: ['cooking'] });
+  expect(a.c.visible().map((r) => r.videoId)).toEqual(['w3']);
+  a.c.setNote('w2', { text: '  ' });
+  expect(a.c.getState().notes.w2).toBeUndefined();
+});

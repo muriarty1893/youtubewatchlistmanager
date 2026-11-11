@@ -5,7 +5,7 @@ import { dividerId, isDivider } from '../order/order';
 import { publishedAgeSec, sumDuration } from '../view/query';
 import type { Entry } from '../youtube/types';
 
-const SHELF = 12;
+const SHELF = 6;
 const TWO_YEARS = 2 * 31536000;
 
 export interface ListTile {

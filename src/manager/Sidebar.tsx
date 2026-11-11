@@ -2,7 +2,7 @@ import { Badge, Button, Checkbox, Chip, NavLink, NumberInput, ScrollArea, Segmen
 import { IconClock, IconHome, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
-import { NO_FILTERS, channelCounts, filterCount, isFiltered, normalizeText, type DurationPreset, type ViewQuery } from '../view/query';
+import { NO_FILTERS, channelCounts, filterCount, isFiltered, normalizeText, tagCounts, type DurationPreset, type ViewQuery } from '../view/query';
 import { fmt } from './format';
 import { ArchiveItem } from './ArchiveItem';
 import { ListsSection } from './ListsSection';
@@ -29,6 +29,7 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
   const [showAll, setShowAll] = useState(false);
   const [page, setPage] = useState<'lists' | 'filters'>('lists');
   const active = filterCount(q);
+  const tags = useMemo(() => tagCounts(state.notes), [state.notes]);
 
   const needle = normalizeText(find);
   const matching = needle ? counts.filter((c) => normalizeText(channelLabel(c.channel)).includes(needle)) : counts;
@@ -172,6 +173,26 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
             )}
             <Switch size="sm" label="Only unavailable videos" checked={q.unavailableOnly} onChange={(e) => set({ unavailableOnly: e.currentTarget.checked })} />
           </div>
+
+          {tags.length > 0 && (
+            <div className={classes.group}>
+              <div className={classes.heading} style={{ marginBottom: 0 }}>
+                <span>Tags</span>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {tags.map(({ tag, count }) => (
+                  <Chip
+                    key={tag}
+                    size="xs"
+                    checked={q.tags.includes(tag)}
+                    onChange={(on) => set({ tags: on ? [...q.tags, tag] : q.tags.filter((t) => t !== tag) })}
+                  >
+                    {`#${tag} ${fmt(count)}`}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          )}
 
           <div className={classes.group}>
             <div className={classes.heading} style={{ marginBottom: 0 }}>

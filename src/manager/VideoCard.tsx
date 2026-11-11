@@ -3,6 +3,9 @@ import { memo } from 'react';
 import type { Row } from '../app/types';
 import { fmt, formatDuration, thumbFor, watchUrl } from './format';
 import type { ListMark } from './listMarks';
+import { DupBadge } from './DupBadge';
+import { NoteChips } from './NoteChips';
+import type { VideoNote } from '../view/query';
 import { ListMarks } from './ListMarks';
 import classes from './VideoCard.module.css';
 import { VideoActions, type RowActions } from './VideoActions';
@@ -22,10 +25,13 @@ export interface VideoCardProps {
   watched?: boolean;
   /** watched / copy link / remove buttons (absent: none) */
   actions?: RowActions | undefined;
+  /** where the video is, when it is in more than one place */
+  places?: string[] | undefined;
+  note?: VideoNote | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, dropBefore = false, watched = false, actions, onCheck }: VideoCardProps) {
+export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, dropBefore = false, watched = false, actions, places, note, onCheck }: VideoCardProps) {
   const meta = `${e.channelName ?? '—'}${e.publishedText ? ` · ${e.publishedText}` : ''}`;
   return (
     <div
@@ -63,6 +69,8 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
       </div>
       <div className={classes.chips}>
         <ListMarks marks={marks} />
+        {places && <DupBadge places={places} />}
+        <NoteChips note={note} onOpen={actions ? () => actions.onNote(e.videoId) : undefined} />
         {!e.available && (
           <>
             <Badge size="xs" variant="light" color="yellow">

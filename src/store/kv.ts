@@ -5,6 +5,10 @@ export interface KV {
   set(key: string, value: unknown): Promise<void>;
   /** Writes several keys in one storage call. */
   setMany(values: Record<string, unknown>): Promise<void>;
+  /** Calls `fn` when another computer changed something (synced storage only). */
+  onChange?(fn: () => void): () => void;
+  /** Bytes in use and the quota (synced storage only). */
+  usage?(): Promise<{ used: number; quota: number }>;
 }
 
 export const KEYS = {
@@ -34,6 +38,8 @@ export const KEYS = {
   importedLists: 'wlm.importedLists',
   /** videos the user marked as watched (videoIds) */
   watched: 'wlm.watched',
+  /** the user's notes and tags on videos: Record<videoId, { text, tags }> */
+  notes: 'wlm.notes',
 } as const;
 
 /** A list's own custom order (its entryIds and dividers). */

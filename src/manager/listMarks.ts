@@ -37,3 +37,27 @@ export function removingIds(state: Pick<AppState, 'source' | 'pendingRemoval' | 
   }
   return ids;
 }
+
+export const NO_PLACES: string[] = [];
+
+/**
+ * Videos that are in more than one place: Watch Later and every loaded list (the watched archive
+ * too), each copy counted; copies being removed don't count. videoId → where each copy is.
+ */
+export function duplicatesOf(state: Pick<AppState, 'list' | 'lists' | 'listData' | 'pendingRemoval' | 'operations'>): Map<string, string[]> {
+  const leaving = new Set<string>(state.pendingRemoval);
+  for (const op of state.operations) {
+    if (op.kind !== 'remove' || (op.status !== 'queued' && op.status !== 'running' && op.status !== 'paused')) continue;
+    for (const i of op.items) if (i.entryId && i.state !== 'failed') leaving.add(i.entryId);
+  }
+  const places = new Map<string, string[]>();
+  const add = (videoId: string, where: string) => {
+    const p = places.get(videoId);
+    if (p === undefined) places.set(videoId, [where]);
+    else p.push(where);
+  };
+  for (const e of state.list?.entries ?? []) if (!leaving.has(e.entryId)) add(e.videoId, 'Watch Later');
+  for (const l of state.lists) for (const e of state.listData[l.id]?.entries ?? []) if (!leaving.has(e.entryId)) add(e.videoId, l.title);
+  for (const [v, p] of places) if (p.length < 2) places.delete(v);
+  return places;
+}

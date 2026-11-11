@@ -59,13 +59,13 @@ function SeeAll({ onClick, label = 'See all' }: { onClick: () => void; label?: s
   );
 }
 
-function VideoTile({ e, watched, onWatched }: { e: Entry; watched: boolean; onWatched: () => void }) {
+function VideoRow({ e, watched, onWatched }: { e: Entry; watched: boolean; onWatched: () => void }) {
   return (
-    <div className={classes.video} data-watched={watched}>
+    <li className={classes.video} data-watched={watched}>
       <a className={classes.thumb} href={watchUrl(e.videoId)} target="_blank" rel="noreferrer" aria-label={`Play ${e.title}`}>
-        {e.available ? <img src={thumbFor(e.videoId, e.thumbnailUrl)} loading="lazy" alt="" /> : <span className={classes.noThumb}>{e.title}</span>}
+        {e.available ? <img src={thumbFor(e.videoId, e.thumbnailUrl)} loading="lazy" alt="" /> : <span className={classes.noThumb}>?</span>}
         <span className={classes.play} aria-hidden>
-          <IconPlayerPlay size={22} />
+          <IconPlayerPlay size={18} />
         </span>
         {e.durationSec !== null && <span className={classes.duration}>{formatDuration(e.durationSec)}</span>}
         {e.progressPct !== null && <span className={classes.progress} style={{ width: `${e.progressPct}%` }} />}
@@ -74,33 +74,41 @@ function VideoTile({ e, watched, onWatched }: { e: Entry; watched: boolean; onWa
         <Anchor href={watchUrl(e.videoId)} target="_blank" rel="noreferrer" className={classes.videoTitle} lineClamp={2} underline="hover" title={e.title}>
           {e.title}
         </Anchor>
-        <Tooltip label={watched ? 'Watched — click to unmark' : 'Mark as watched'} openDelay={400}>
-          <ActionIcon
-            variant={watched ? 'light' : 'subtle'}
-            color={watched ? 'teal' : 'gray'}
-            size="sm"
-            aria-label={watched ? `Mark as not watched: ${e.title}` : `Mark as watched: ${e.title}`}
-            aria-pressed={watched}
-            onClick={onWatched}
-          >
-            {watched ? <IconEyeCheck size={15} /> : <IconEye size={15} />}
-          </ActionIcon>
-        </Tooltip>
+        <Text size="xs" c="dimmed" truncate>
+          {e.channelName ?? '—'}
+          {e.progressPct !== null && e.progressPct > 0 ? ` · ${e.progressPct}% watched` : ''}
+        </Text>
       </div>
-      <Text size="xs" c="dimmed" truncate>
-        {e.channelName ?? '—'}
-      </Text>
-    </div>
+      <Tooltip label={watched ? 'Watched — click to unmark' : 'Mark as watched'} openDelay={400}>
+        <ActionIcon
+          className={classes.videoEye}
+          variant={watched ? 'light' : 'subtle'}
+          color={watched ? 'teal' : 'gray'}
+          size="md"
+          aria-label={watched ? `Mark as not watched: ${e.title}` : `Mark as watched: ${e.title}`}
+          aria-pressed={watched}
+          onClick={onWatched}
+        >
+          {watched ? <IconEyeCheck size={16} /> : <IconEye size={16} />}
+        </ActionIcon>
+      </Tooltip>
+    </li>
   );
 }
 
-function Shelf({ entries, state, controller }: { entries: Entry[]; state: AppState; controller: Controller }) {
+function VideoStack({ entries, state, controller, empty }: { entries: Entry[]; state: AppState; controller: Controller; empty: string }) {
+  if (entries.length === 0)
+    return (
+      <Text c="dimmed" size="sm" className={classes.stackEmpty}>
+        {empty}
+      </Text>
+    );
   return (
-    <div className={classes.shelf}>
+    <ul className={classes.stack}>
       {entries.map((e) => (
-        <VideoTile key={e.videoId} e={e} watched={state.watched.has(e.videoId)} onWatched={() => controller.markWatched([e.videoId])} />
+        <VideoRow key={e.videoId} e={e} watched={state.watched.has(e.videoId)} onWatched={() => controller.markWatched([e.videoId])} />
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -188,15 +196,21 @@ export function Dashboard({ controller, state, onOpen, onBookmark }: DashboardPr
         </div>
       </div>
 
-      {d.continueWatching.length > 0 && (
-        <Section title="Continue watching" icon={<IconPlayerPlay size={16} />}>
-          <Shelf entries={d.continueWatching} state={state} controller={controller} />
+      <div className={classes.columns}>
+        <Section title="Recently added" icon={<IconSparkles size={16} />} action={<SeeAll onClick={() => wl({ sort: 'youtube', desc: false })} />}>
+          <VideoStack entries={d.recent} state={state} controller={controller} empty={loading ? 'Loading…' : 'Nothing in Watch Later yet.'} />
         </Section>
-      )}
-
-      <Section title="Recently added" icon={<IconSparkles size={16} />} action={<SeeAll onClick={() => wl({ sort: 'youtube', desc: false })} />}>
-        {d.recent.length > 0 ? <Shelf entries={d.recent} state={state} controller={controller} /> : <Text c="dimmed" size="sm">{loading ? 'Loading…' : 'Nothing in Watch Later yet.'}</Text>}
-      </Section>
+        <Section title="Continue watching" icon={<IconPlayerPlay size={16} />}>
+          <VideoStack entries={d.continueWatching} state={state} controller={controller} empty="Nothing half-watched right now." />
+        </Section>
+        <Section
+          title="Got 10 minutes?"
+          icon={<IconHourglass size={16} />}
+          action={<SeeAll label="All short ones" onClick={() => wl({ duration: 'under20', sort: 'duration', desc: false })} />}
+        >
+          <VideoStack entries={d.quick} state={state} controller={controller} empty="No short videos waiting." />
+        </Section>
+      </div>
 
       {state.listsEnabled && (
         <Section title={d.anyPinned ? 'Pinned lists' : 'Your lists'} icon={<IconPin size={16} />}>
@@ -261,11 +275,6 @@ export function Dashboard({ controller, state, onOpen, onBookmark }: DashboardPr
         </Section>
       </div>
 
-      {d.quick.length > 0 && (
-        <Section title="Got 10 minutes?" icon={<IconHourglass size={16} />} action={<SeeAll label="All short ones" onClick={() => wl({ duration: 'under20', sort: 'duration', desc: false })} />}>
-          <Shelf entries={d.quick} state={state} controller={controller} />
-        </Section>
-      )}
     </div>
   );
 }

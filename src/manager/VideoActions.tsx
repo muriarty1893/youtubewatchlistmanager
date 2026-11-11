@@ -10,6 +10,8 @@ export interface RowActions {
   onDelete: (entryId: string) => void;
   /** "Watch Later" or the open list's name */
   deleteFrom: string;
+  /** opens the note and tags editor */
+  onNote: (videoId: string) => void;
 }
 
 export function VideoActions({ actions, videoId, entryId, title, watched }: { actions: RowActions; videoId: string; entryId: string; title: string; watched: boolean }) {

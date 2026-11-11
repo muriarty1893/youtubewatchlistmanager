@@ -15,6 +15,8 @@ export interface ViewQuery {
   unavailableOnly: boolean;
   /** videos marked as watched: shown with the rest, hidden, or the only ones shown */
   watched: 'all' | 'hide' | 'only';
+  /** only videos with any of these tags */
+  tags: string[];
   sort: SortKey;
   desc: boolean;
 }
@@ -26,16 +28,23 @@ export const EMPTY_QUERY: ViewQuery = {
   oldestN: null,
   unavailableOnly: false,
   watched: 'all',
+  tags: [],
   sort: 'youtube',
   desc: false,
 };
 
 /** Every filter off (search included); the sort stays. */
-export const NO_FILTERS: Partial<ViewQuery> = { search: '', channels: [], duration: null, oldestN: null, unavailableOnly: false, watched: 'all' };
+export const NO_FILTERS: Partial<ViewQuery> = { search: '', channels: [], duration: null, oldestN: null, unavailableOnly: false, watched: 'all', tags: [] };
+
+/** A video's note and tags. */
+export interface VideoNote {
+  text?: string;
+  tags?: string[];
+}
 
 /** The filters set, for the Filters page's label. */
 export function filterCount(q: ViewQuery): number {
-  return q.channels.length + Number(q.duration !== null) + Number(q.oldestN !== null) + Number(q.unavailableOnly) + Number(q.watched !== 'all');
+  return (q.tags?.length ?? 0) + q.channels.length + Number(q.duration !== null) + Number(q.oldestN !== null) + Number(q.unavailableOnly) + Number(q.watched !== 'all');
 }
 
 /** Total length as people say it: "45 min", "4 h 12 min". */
@@ -109,7 +118,7 @@ function matchesDuration(e: Entry, d: NonNullable<ViewQuery['duration']>): boole
 
 export function isFiltered(q: ViewQuery): boolean {
   return (
-    q.search.trim() !== '' || q.channels.length > 0 || q.duration !== null || q.oldestN !== null || q.unavailableOnly || (q.watched ?? 'all') !== 'all'
+    q.search.trim() !== '' || q.channels.length > 0 || q.duration !== null || q.oldestN !== null || q.unavailableOnly || (q.watched ?? 'all') !== 'all' || (q.tags?.length ?? 0) > 0
   );
 }
 
@@ -142,6 +151,7 @@ export function applyView<T extends Entry>(
   customOrder: string[],
   orderKey: (e: Entry) => string = (e) => e.videoId,
   watched: ReadonlySet<string> = new Set(),
+  notes: Readonly<Record<string, VideoNote>> = {},
 ): T[] {
   let out = entries;
   if (q.oldestN !== null) {
@@ -159,8 +169,19 @@ export function applyView<T extends Entry>(
     const d = q.duration;
     out = out.filter((e) => matchesDuration(e, d));
   }
+  if ((q.tags?.length ?? 0) > 0) {
+    const want = new Set(q.tags);
+    out = out.filter((e) => notes[e.videoId]?.tags?.some((t) => want.has(t)) === true);
+  }
   const needle = normalizeText(q.search);
-  if (needle !== '') out = out.filter((e) => searchText(e).includes(needle));
+  if (needle !== '') {
+    // titles, channels, and the user's notes and tags
+    const noteText = (id: string) => {
+      const n = notes[id];
+      return n === undefined ? '' : normalizeText(`${n.text ?? ''} ${(n.tags ?? []).map((t) => `#${t}`).join(' ')}`);
+    };
+    out = out.filter((e) => searchText(e).includes(needle) || noteText(e.videoId).includes(needle));
+  }
 
   const customIndex = new Map(customOrder.map((id, i) => [id, i]));
   const keyOf = sortKeyOf(q, customIndex, orderKey);
@@ -184,3 +205,13 @@ export function channelCounts(entries: Entry[]): Array<{ channel: string; count:
     .map(([channel, count]) => ({ channel, count }))
     .sort((a, b) => b.count - a.count || collator.compare(a.channel, b.channel));
 }
+
+/** Every tag in use, most used first. */
+export function tagCounts(notes: Readonly<Record<string, VideoNote>>): Array<{ tag: string; count: number }> {
+  const counts = new Map<string, number>();
+  for (const n of Object.values(notes)) for (const t of n.tags ?? []) counts.set(t, (counts.get(t) ?? 0) + 1);
+  return [...counts].map(([tag, count]) => ({ tag, count })).sort((a, b) => b.count - a.count || collator.compare(a.tag, b.tag));
+}
+
+/** A tag as typed: trimmed, no leading #, inner spaces as dashes, lower case. */
+export const cleanTag = (t: string) => t.trim().replace(/^#+/, '').replace(/\s+/g, '-').toLocaleLowerCase('tr').slice(0, 30);

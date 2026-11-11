@@ -60,6 +60,7 @@ export function Toolbar({ controller, state, matching, view, onView, onTriage, b
     ...(q.duration !== null ? [[lengthLabel(q.duration), () => set({ duration: null })] as [string, () => void]] : []),
     ...(q.oldestN !== null && src.kind === 'wl' ? [[`Oldest ${fmt(q.oldestN)}`, () => set({ oldestN: null })] as [string, () => void]] : []),
     ...(q.unavailableOnly ? [['Unavailable', () => set({ unavailableOnly: false })] as [string, () => void]] : []),
+    ...q.tags.map((t): [string, () => void] => [`#${t}`, () => set({ tags: q.tags.filter((x) => x !== t) })]),
     ...(q.watched !== 'all' ? [[q.watched === 'hide' ? 'Unwatched' : 'Watched', () => set({ watched: 'all' })] as [string, () => void]] : []),
   ];
 

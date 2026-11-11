@@ -148,6 +148,8 @@ export function VideoList(p: VideoViewProps) {
               dropBefore={dropTarget === e.entryId}
               watched={state.watched.has(e.videoId)}
               actions={p.actions}
+              places={p.dupes?.get(e.videoId)}
+              note={state.notes[e.videoId]}
               onCheck={onCheck}
             />
           );
