@@ -1,0 +1,7 @@
+.empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 48px 24px 120px; }
+.gridLoading { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; padding: 4px 20px; align-content: start; overflow: hidden; }
+.card { display: grid; gap: 8px; padding: 6px; }
+.thumb { aspect-ratio: 16 / 9; height: auto !important; }
+.listLoading { display: grid; gap: 4px; padding: 4px 30px; align-content: start; overflow: hidden; }
+.row { display: flex; align-items: center; gap: 14px; height: 60px; }
+.rowText { flex: 1; display: grid; gap: 6px; }

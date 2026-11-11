@@ -3,6 +3,7 @@ import { IconChevronDown, IconPlaylistAdd } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord, Row, Source } from '../app/types';
+import { isFiltered } from '../view/query';
 import { AddToListMenu } from './AddToListMenu';
 import type { Transport } from '../youtube/transport';
 import { ActivityDrawer } from './ActivityDrawer';
@@ -12,6 +13,7 @@ import { BulkBar } from './BulkBar';
 import { ConfirmModal } from './ConfirmModal';
 import { isLinkDrag } from './dnd';
 import { DropOverlay } from './DropOverlay';
+import { EmptyState, LoadingVideos } from './EmptyState';
 import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
 import { marksByVideo, removingIds } from './listMarks';
@@ -196,6 +198,11 @@ export function App({ controller, transport, initialRect }: AppProps) {
     rootRef.current?.focus();
   };
 
+  // nothing to show yet: placeholders while loading, else what to do next (nothing while it failed)
+  const loading = src.kind === 'wl' ? state.list === null && state.sync.phase !== 'error' : src.kind === 'list' && state.listLoading === src.id;
+  const hasData = src.kind === 'wl' ? state.list !== null : src.kind === 'draft' || state.listData[src.id] !== undefined;
+  const emptyKind = !hasData ? null : isFiltered(state.query) ? 'no-matches' : src.kind === 'wl' ? 'watch-later' : 'list';
+
   // the selection as rows of what is open
   const selectedRows = entries.filter((e) => state.selection.ids.has(e.entryId));
   const selectedVideoIds = src.kind === 'wl' ? videoIdsOf(selectedIds) : selectedRows.map((r) => r.videoId);
@@ -235,7 +242,16 @@ export function App({ controller, transport, initialRect }: AppProps) {
             onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
           />
           <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage({ entries: controller.visible().filter((r) => !r.adding), source: state.source })} />
-          {view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />}
+          {loading ? (
+            <LoadingVideos view={view} />
+          ) : entries.length > 0 ? (
+            view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />
+          ) : emptyKind !== null ? (
+            <EmptyState
+              kind={emptyKind}
+              onClearFilters={() => controller.setQuery({ search: '', channels: [], duration: null, oldestN: null, unavailableOnly: false })}
+            />
+          ) : null}
         </main>
       </div>
       <div className={toastClasses.stack} data-toasts data-raised={selectedIds.length > 0 && triage === null}>

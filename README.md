@@ -17,6 +17,9 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
   **Add to list**, move to top or bottom, remove. In a list: remove from the list, remove from
   Watch Later, add to another list, move to top or bottom.
 - **Messages** appear bottom right, with **Undo** when they report a change.
+- **Empty and loading states:** placeholders while Watch Later or a list loads the first time; an
+  empty Watch Later or list says how to add videos, and "No videos match these filters" offers
+  **Clear filters**.
 
 ## What it does
 
