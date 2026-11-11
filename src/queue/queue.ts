@@ -61,6 +61,7 @@ export interface ListOpRequest {
   label: string;
   playlistId?: string;
   title?: string;
+  previousTitle?: string;
   moves?: ListMove[];
   dependsOn?: string[];
   items?: OpItem[];
@@ -614,6 +615,7 @@ export function createQueue(d: QueueDeps): Queue {
       const extra: Partial<Operation> = {};
       if (r.playlistId !== undefined) extra.playlistId = r.playlistId;
       if (r.title !== undefined) extra.title = r.title;
+      if (r.previousTitle !== undefined) extra.previousTitle = r.previousTitle;
       if (r.moves !== undefined) extra.moves = r.moves.map((m) => ({ ...m }));
       if (r.dependsOn !== undefined) extra.dependsOn = [...r.dependsOn];
       const items = (r.items ?? []).map((i) => ({ ...i, state: 'queued' as const }));

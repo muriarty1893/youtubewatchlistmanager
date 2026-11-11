@@ -24,6 +24,13 @@ export function createHistory(kv: KV) {
       }
       await kv.set(KEYS.history, [{ ...r, undone: false }, ...records].slice(0, MAX_HISTORY));
     },
+    /** Replaces the record with the same opId, or adds it at the top. */
+    async put(r: HistoryRecord): Promise<void> {
+      const records = await list();
+      const i = records.findIndex((x) => x.opId === r.opId);
+      if (i >= 0) records[i] = r;
+      await kv.set(KEYS.history, i >= 0 ? records : [r, ...records].slice(0, MAX_HISTORY));
+    },
     async markUndone(opId: string): Promise<void> {
       await kv.set(
         KEYS.history,

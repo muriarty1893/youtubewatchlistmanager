@@ -37,6 +37,8 @@ export interface Operation {
   playlistId?: string;
   /** create-list, rename-list: the list's (new) name */
   title?: string;
+  /** rename-list: the name before, for undo */
+  previousTitle?: string;
   /** reorder-list: applied in order */
   moves?: ListMove[];
   /** operations that must be done before this one runs (a move's list adds) */
@@ -91,14 +93,29 @@ export interface HistoryItem {
   customIndex: number | null;
 }
 
+export type HistoryKind =
+  | 'remove'
+  | 'add'
+  | 'reorder'
+  | 'list-add'
+  | 'list-remove'
+  | 'list-create'
+  | 'list-rename'
+  | 'list-delete'
+  | 'list-reorder'
+  | 'move';
+
 export interface HistoryRecord {
   opId: string;
-  kind: 'remove' | 'add' | 'reorder';
+  kind: HistoryKind;
   at: number;
   label: string;
   items: HistoryItem[];
+  /** reorder: Watch Later's custom order before; list-remove, list-reorder: the list's entry ids before */
   orderBefore: string[] | null;
   undone: boolean;
+  /** list changes: the list, and for a move, what was added to which lists */
+  list?: { playlistId: string; title: string; previousTitle?: string; added?: Array<{ playlistId: string; entryIds: string[] }> };
 }
 
 export interface BackupEntry {
