@@ -78,6 +78,10 @@ export interface FirstPageOpts {
   omitList?: boolean;
   /** filter chips above the list whose endpoints also browse VLWL with params */
   filterChipParams?: string[];
+  /** the page's own browseId (default VLWL), used by its menu items */
+  browseId?: string;
+  /** metadata.playlistMetadataRenderer, as on any playlist page */
+  meta?: { title: string; description?: string };
 }
 
 export function firstPage(o: FirstPageOpts): Obj {
@@ -85,7 +89,7 @@ export function firstPage(o: FirstPageOpts): Obj {
   if (o.token) list.push(continuationItem(o.token, o.wrapped));
   const sectionContents = o.omitList
     ? [{ messageRenderer: { text: runs('Sign in to see your playlists') } }]
-    : [{ playlistVideoListRenderer: { contents: list, playlistId: 'WL', isEditable: true } }];
+    : [{ playlistVideoListRenderer: { contents: list, playlistId: (o.browseId ?? 'VLWL').slice(2), isEditable: true } }];
   const json: Obj = {
     responseContext: { mainAppWebResponseContext: { loggedOut: o.loggedOut ?? false } },
     contents: {
@@ -159,7 +163,7 @@ export function firstPage(o: FirstPageOpts): Obj {
           {
             menuNavigationItemRenderer: {
               text: runs('Show unavailable videos'),
-              navigationEndpoint: { browseEndpoint: { browseId: 'VLWL', params: o.unavailableParams } },
+              navigationEndpoint: { browseEndpoint: { browseId: o.browseId ?? 'VLWL', params: o.unavailableParams } },
             },
           },
         ],
@@ -168,6 +172,11 @@ export function firstPage(o: FirstPageOpts): Obj {
   }
   if (Object.keys(primaryInfo).length > 0) {
     json.sidebar = { playlistSidebarRenderer: { items: [{ playlistSidebarPrimaryInfoRenderer: primaryInfo }] } };
+  }
+  if (o.meta) {
+    json.metadata = {
+      playlistMetadataRenderer: { title: o.meta.title, ...(o.meta.description !== undefined ? { description: o.meta.description } : {}) },
+    };
   }
   if (o.alerts) {
     json.alerts = o.alerts.map((a) => ({ alertWithButtonRenderer: { type: 'INFO', text: { simpleText: a } } }));

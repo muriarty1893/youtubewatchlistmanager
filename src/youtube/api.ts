@@ -2,7 +2,7 @@
 // parses every response strictly.
 
 import { WlmError } from './errors';
-import { assertLoggedIn, parseBrowsePage, parseEditResponse } from './parse';
+import { createPlaylistsApi } from './playlists';
 import type { Endpoint, Transport } from './transport';
 import type { EditOutcome, ParsedPage } from './types';
 
@@ -64,37 +64,7 @@ export function createSender(t: Transport, hooks: ApiHooks = {}) {
   };
 }
 
+/** Watch Later: the 'WL' playlist of the playlists api. */
 export function createWatchLaterApi(t: Transport, hooks: ApiHooks = {}): WatchLaterApi {
-  const send = createSender(t, hooks);
-
-  function edit(actions: Array<Record<string, string>>): Promise<EditOutcome> {
-    return send('browse/edit_playlist', { playlistId: 'WL', actions }, (json) => {
-      assertLoggedIn(json);
-      const outcome = parseEditResponse(json);
-      if (!outcome.ok) {
-        throw new WlmError('Rejected', `YouTube did not apply the change (${outcome.status}).`, { status: outcome.status });
-      }
-      return outcome;
-    });
-  }
-
-  const noop = (): EditOutcome => ({ ok: true, status: 'NOOP', addedSetVideoIds: {} });
-
-  return {
-    async loadPage({ continuation, startPosition, showUnavailableParams }) {
-      const body: Record<string, unknown> =
-        continuation !== null
-          ? { continuation }
-          : { browseId: 'VLWL', ...(showUnavailableParams ? { params: showUnavailableParams } : {}) };
-      return send('browse', body, (json) => parseBrowsePage(json, startPosition));
-    },
-    async addVideos(videoIds) {
-      if (videoIds.length === 0) return noop();
-      return edit(videoIds.map((id) => ({ action: 'ACTION_ADD_VIDEO', addedVideoId: id })));
-    },
-    async removeEntries(entryIds) {
-      if (entryIds.length === 0) return noop();
-      return edit(entryIds.map((id) => ({ action: 'ACTION_REMOVE_VIDEO', setVideoId: id })));
-    },
-  };
+  return createPlaylistsApi(t, hooks).playlist('WL');
 }

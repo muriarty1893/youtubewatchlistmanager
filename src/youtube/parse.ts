@@ -65,7 +65,14 @@ const FIRST_PAGE_SECTIONS = [
   'contents', 'twoColumnBrowseResultsRenderer', 'tabs', 0, 'tabRenderer', 'content', 'sectionListRenderer', 'contents',
 ] as const;
 
-export function parseBrowsePage(json: unknown, startPosition: number): ParsedPage {
+export interface BrowsePageOptions {
+  /** the page's own browseId, for its "show unavailable videos" menu item (default VLWL) */
+  browseId?: string;
+  /** a playlist page with no video list is an empty playlist (Watch Later: a changed format) */
+  allowEmpty?: boolean;
+}
+
+export function parseBrowsePage(json: unknown, startPosition: number, o: BrowsePageOptions = {}): ParsedPage {
   assertLoggedIn(json);
   // Continuation responses also carry a stub of the page's `contents`, so check for the
   // appended items first.
@@ -77,22 +84,31 @@ export function parseBrowsePage(json: unknown, startPosition: number): ParsedPag
     return parseContinuationPage(json, startPosition);
   }
   if (isObj(json) && isObj(at(json, ['contents', 'twoColumnBrowseResultsRenderer']))) {
-    return parseFirstPage(json, startPosition);
+    return parseFirstPage(json, startPosition, o.browseId ?? 'VLWL', o.allowEmpty === true);
   }
   throw formatChanged('root', 'neither a playlist page nor a continuation');
 }
 
-function parseFirstPage(json: Obj, startPosition: number): ParsedPage {
+function parseFirstPage(json: Obj, startPosition: number, browseId: string, allowEmpty: boolean): ParsedPage {
   const sections = at(json, FIRST_PAGE_SECTIONS);
-  if (!Array.isArray(sections)) throw formatChanged(FIRST_PAGE_SECTIONS.join('.'));
   const lists: Obj[] = [];
-  for (const section of sections) {
+  for (const section of Array.isArray(sections) ? sections : []) {
     const inner = at(section, ['itemSectionRenderer', 'contents']);
     if (!Array.isArray(inner)) continue;
     for (const item of inner) {
       if (isObj(item) && isObj(item.playlistVideoListRenderer)) lists.push(item.playlistVideoListRenderer);
     }
   }
+  if (lists.length === 0 && allowEmpty && isObj(at(json, ['metadata', 'playlistMetadataRenderer']))) {
+    return {
+      entries: [],
+      continuation: null,
+      totalCount: readTotalCount(json) ?? 0,
+      showUnavailableParams: findShowUnavailableParams(json, browseId),
+      hiddenUnavailableNotice: findHiddenNotice(json),
+    };
+  }
+  if (!Array.isArray(sections)) throw formatChanged(FIRST_PAGE_SECTIONS.join('.'));
   if (lists.length !== 1) throw formatChanged('playlistVideoListRenderer', `expected 1, found ${lists.length}`);
   const items = lists[0]!.contents;
   if (!Array.isArray(items)) throw formatChanged('playlistVideoListRenderer.contents');
@@ -102,7 +118,7 @@ function parseFirstPage(json: Obj, startPosition: number): ParsedPage {
     entries,
     continuation,
     totalCount: findTotalCount(json),
-    showUnavailableParams: findShowUnavailableParams(json),
+    showUnavailableParams: findShowUnavailableParams(json, browseId),
     hiddenUnavailableNotice: findHiddenNotice(json),
   };
 }
@@ -201,6 +217,15 @@ function parseVideo(r: Obj, position: number, path: string): Entry {
   };
 }
 
+/** The first page's video count, or null when the page shows none (e.g. an empty playlist). */
+export function readTotalCount(json: unknown): number | null {
+  try {
+    return isObj(json) ? findTotalCount(json) : null;
+  } catch {
+    return null;
+  }
+}
+
 function findTotalCount(json: Obj): number {
   const sidebarItems = at(json, ['sidebar', 'playlistSidebarRenderer', 'items']);
   if (Array.isArray(sidebarItems)) {
@@ -230,14 +255,14 @@ function findTotalCount(json: Obj): number {
 
 /**
  * The "show unavailable videos" option is a menu item (in the header's and the sidebar's
- * menus) that re-browses VLWL with params. Filter chips above the list also browse VLWL
- * with params, so only menu items count.
+ * menus) that re-browses the same page (e.g. VLWL) with params. Filter chips above the list
+ * also browse it with params, so only menu items count.
  */
-function findShowUnavailableParams(json: Obj): string | null {
+function findShowUnavailableParams(json: Obj, browseId: string): string | null {
   const endpointOf = (o: Obj) => at(o, ['menuNavigationItemRenderer', 'navigationEndpoint', 'browseEndpoint']);
   const hit = deepFind(json, (o) => {
     const be = endpointOf(o);
-    return isObj(be) && be.browseId === 'VLWL' && typeof be.params === 'string';
+    return isObj(be) && be.browseId === browseId && typeof be.params === 'string';
   });
   return hit ? ((endpointOf(hit) as Obj).params as string) : null;
 }
