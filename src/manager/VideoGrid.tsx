@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import type { Row } from '../app/types';
+import { ROW_DRAG_TYPE } from './dnd';
 import { NO_MARKS, type ListMark } from './listMarks';
 import { useRowGestures } from './useRowGestures';
 import { VideoCard } from './VideoCard';
@@ -81,7 +82,22 @@ export function VideoGrid({ controller, state, entries, marks, removing, onAddBa
   const { onCheck, handlers } = useRowGestures(controller, entries, state.selection, onFocusRow);
 
   return (
-    <div ref={ref} className={classes.scroller} data-scroller {...handlers}>
+    <div
+      ref={ref}
+      className={classes.scroller}
+      data-scroller
+      {...handlers}
+      onDragStart={(e) => {
+        // cards drag to the sidebar's lists: the selected videos, or this one
+        const card = (e.target as HTMLElement).closest<HTMLElement>('[data-entry-id]');
+        const { entryId, videoId } = card?.dataset ?? {};
+        if (!entryId || !videoId) return;
+        const sel = state.selection.ids;
+        const ids = sel.has(entryId) ? entries.filter((x) => sel.has(x.entryId) && !x.adding).map((x) => x.videoId) : [videoId];
+        e.dataTransfer.setData(ROW_DRAG_TYPE, JSON.stringify(ids));
+        e.dataTransfer.effectAllowed = 'copy';
+      }}
+    >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
         {virtualizer.getVirtualItems().map((row) => (
           <div key={row.key} className={classes.row} style={{ transform: `translateY(${row.start}px)`, gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>

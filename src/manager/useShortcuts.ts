@@ -1,5 +1,5 @@
 // The main screen's keyboard map (spec §5.11): j/k focus, x toggle, Shift+j/k extend, Ctrl+A select all
-// matching, Esc clear, Delete remove, / search, Ctrl+Z undo.
+// matching, Esc clear, Delete remove, / search, Ctrl+Z undo, L add to a list.
 
 import { useCallback, useRef, type KeyboardEvent, type RefObject } from 'react';
 import type { AppState, Controller } from '../app/controller';
@@ -14,6 +14,8 @@ export interface ShortcutArgs {
   setFocusedId: (id: string) => void;
   requestRemove: (ids: string[]) => void;
   requestUndo: (opId?: string) => void;
+  /** opens the Add to list menu for the selection (absent: lists are off) */
+  openAddToList?: (() => void) | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
   /** a dialog, triage or the drawer is open */
   blocked: boolean;
@@ -80,6 +82,12 @@ export function useShortcuts(a: ShortcutArgs) {
       case '/':
         e.preventDefault();
         a.searchRef.current?.focus();
+        break;
+      case 'l':
+        if (a.openAddToList && a.state.selection.ids.size > 0) {
+          e.preventDefault();
+          a.openAddToList();
+        }
         break;
     }
   };

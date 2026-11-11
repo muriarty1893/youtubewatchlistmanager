@@ -32,6 +32,7 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
       data-selected={selected}
       data-focused={focused}
       data-pending={pending !== null}
+      draggable={!e.adding}
     >
       <div className={classes.thumb}>
         {e.available ? (

@@ -1,6 +1,9 @@
+import { Button } from '@mantine/core';
+import { IconChevronDown, IconPlaylistAdd } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
+import { AddToListMenu } from './AddToListMenu';
 import type { Entry } from '../youtube/types';
 import type { Transport } from '../youtube/transport';
 import { ActivityDrawer } from './ActivityDrawer';
@@ -36,7 +39,10 @@ export interface AppProps {
   initialRect?: { width: number; height: number } | undefined;
 }
 
-type Confirm = { kind: 'remove'; ids: string[] } | { kind: 'undo'; record: HistoryRecord };
+type Confirm =
+  | { kind: 'remove'; ids: string[] }
+  | { kind: 'undo'; record: HistoryRecord }
+  | { kind: 'remove-list'; listId: string; name: string; ids: string[] };
 
 export function App({ controller, transport, initialRect }: AppProps) {
   const state = useController(controller);
@@ -54,6 +60,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const dragDepth = useRef(0);
   const [addResult, setAddResult] = useState<{ text: string; problem: boolean } | null>(null);
   const [listDialog, setListDialog] = useState<'rename' | 'delete' | null>(null);
+  const [addMenu, setAddMenu] = useState(false);
   const closeAddResult = useCallback(() => setAddResult(null), []);
 
   useEffect(() => rootRef.current?.focus(), []);
@@ -63,6 +70,17 @@ export function App({ controller, transport, initialRect }: AppProps) {
     if (ids.length === 1) controller.remove(ids);
     else setConfirm({ kind: 'remove', ids });
   };
+
+  /** Removing from a list: more than one asks first, like Watch Later. */
+  const requestRemoveFromList = (ids: string[]) => {
+    const src = state.source;
+    if (src.kind !== 'list' || ids.length === 0) return;
+    if (ids.length === 1) controller.removeFromList(src.id, ids);
+    else setConfirm({ kind: 'remove-list', listId: src.id, name: state.lists.find((l) => l.id === src.id)?.title ?? 'the list', ids });
+  };
+
+  /** Delete: from what is open (Watch Later or the list). */
+  const requestRemoveSelected = (ids: string[]) => (state.source.kind === 'list' ? requestRemoveFromList(ids) : requestRemove(ids));
 
   /** Undoing an add removes videos again: more than one asks first, like any bulk removal. */
   const requestUndo = (opId?: string) => {
@@ -86,10 +104,11 @@ export function App({ controller, transport, initialRect }: AppProps) {
     entries,
     focusedId,
     setFocusedId,
-    requestRemove,
+    requestRemove: requestRemoveSelected,
     requestUndo,
+    openAddToList: state.listsEnabled ? () => setAddMenu(true) : undefined,
     searchRef,
-    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null,
+    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null || addMenu,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -160,7 +179,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     return entryIds.map((id) => byId.get(id)).filter((v): v is string => v !== undefined);
   };
 
-  const confirmCount = confirm === null ? 0 : confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length;
+  const confirmCount = confirm === null ? 0 : confirm.kind === 'undo' ? confirm.record.items.length : confirm.ids.length;
 
   const src = state.source;
   const openList = src.kind === 'list' ? state.lists.find((l) => l.id === src.id) : undefined;
@@ -169,6 +188,12 @@ export function App({ controller, transport, initialRect }: AppProps) {
     setListDialog(null);
     rootRef.current?.focus();
   };
+
+  // the selection as rows of what is open
+  const selectedRows = entries.filter((e) => state.selection.ids.has(e.entryId));
+  const selectedVideoIds = src.kind === 'wl' ? videoIdsOf(selectedIds) : selectedRows.map((r) => r.videoId);
+  const selectedInWl = selectedRows.map((r) => r.wlEntryId).filter((id): id is string => id !== null);
+  const listEntryIds = selectedRows.filter((r) => !r.adding).map((r) => r.entryId);
 
   return (
     <div
@@ -207,11 +232,36 @@ export function App({ controller, transport, initialRect }: AppProps) {
         count={triage === null ? selectedIds.length : 0}
         matching={entries.length}
         allMatchingSelected={entries.every((e) => state.selection.ids.has(e.entryId))}
+        mode={src.kind === 'list' ? 'list' : 'wl'}
+        inWatchLater={selectedInWl.length}
         onSelectAll={() => controller.selectAllMatching()}
-        onRemove={() => requestRemove(selectedIds)}
-        onMoveTop={() => controller.move(videoIdsOf(selectedIds), 'top')}
-        onMoveBottom={() => controller.move(videoIdsOf(selectedIds), 'bottom')}
+        onRemove={() => (src.kind === 'list' ? requestRemoveFromList(listEntryIds) : requestRemove(selectedIds))}
+        onRemoveFromWatchLater={() => requestRemove(selectedInWl)}
+        onMoveTop={() => (src.kind === 'list' ? controller.moveInList(src.id, listEntryIds, 'top') : controller.move(videoIdsOf(selectedIds), 'top'))}
+        onMoveBottom={() =>
+          src.kind === 'list' ? controller.moveInList(src.id, listEntryIds, 'bottom') : controller.move(videoIdsOf(selectedIds), 'bottom')
+        }
         onClear={() => controller.clearSelection()}
+        addToList={
+          state.listsEnabled ? (
+            <AddToListMenu
+              controller={controller}
+              state={state}
+              videoIds={selectedVideoIds}
+              opened={addMenu}
+              onChange={(o) => {
+                setAddMenu(o);
+                if (!o) rootRef.current?.focus();
+              }}
+              canMove={src.kind === 'wl'}
+              onDone={() => controller.clearSelection()}
+            >
+              <Button variant="subtle" color="gray" leftSection={<IconPlaylistAdd size={15} />} rightSection={<IconChevronDown size={13} />} onClick={() => setAddMenu((o) => !o)}>
+                Add to list
+              </Button>
+            </AddToListMenu>
+          ) : undefined
+        }
       />
       {dropping && <DropOverlay />}
       {triage !== null && (
@@ -258,15 +308,18 @@ export function App({ controller, transport, initialRect }: AppProps) {
       />
       <ConfirmModal
         opened={confirm !== null}
-        title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}
+        title={`Remove ${fmt(confirmCount)} videos from ${confirm?.kind === 'remove-list' ? confirm.name : 'Watch Later'}?`}
         body={
           confirm?.kind === 'undo'
             ? `This undoes “${confirm.record.label}”. A backup of your list is saved first.`
-            : 'A backup of your list is saved first.'
+            : confirm?.kind === 'remove-list'
+              ? 'A backup of the list is saved first.'
+              : 'A backup of your list is saved first.'
         }
         confirmLabel="Remove"
         onConfirm={() => {
           if (confirm?.kind === 'remove') controller.remove(confirm.ids);
+          else if (confirm?.kind === 'remove-list') controller.removeFromList(confirm.listId, confirm.ids);
           else if (confirm?.kind === 'undo') controller.undo(confirm.record.opId);
           closeConfirm();
         }}

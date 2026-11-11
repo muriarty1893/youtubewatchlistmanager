@@ -1,0 +1,5 @@
+.lists { max-height: 240px; overflow: auto; }
+.item { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.swatch { width: 10px; height: 10px; border-radius: 3px; flex: none; }
+.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.count { color: var(--wlm-text3); font-size: 12px; font-variant-numeric: tabular-nums; }
