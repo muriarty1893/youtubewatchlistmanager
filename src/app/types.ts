@@ -77,8 +77,11 @@ export interface ListDraft {
 /** What the main view shows. */
 export type Source = { kind: 'wl' } | { kind: 'list'; id: string } | { kind: 'draft'; id: string };
 
-/** A video in the view; in a list, `entryId` is the list's entry and `wlEntryId` its Watch Later entry, if any. */
-export type Row = Entry & { wlEntryId: string | null };
+/**
+ * A video in the view; in a list, `entryId` is the list's entry and `wlEntryId` its Watch Later
+ * entry, if any. `adding`: on its way into the open list (shown at the bottom until confirmed).
+ */
+export type Row = Entry & { wlEntryId: string | null; adding?: true };
 
 export interface CachedList {
   entries: Entry[];

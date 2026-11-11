@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord } from '../app/types';
 import type { Entry } from '../youtube/types';
@@ -12,6 +12,7 @@ import { isLinkDrag } from './dnd';
 import { DropOverlay } from './DropOverlay';
 import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
+import { marksByVideo, removingIds } from './listMarks';
 import { Header } from './Header';
 import { ListHeader } from './ListHeader';
 import { DeleteListModal, RenameListModal } from './ListModals';
@@ -142,6 +143,17 @@ export function App({ controller, transport, initialRect }: AppProps) {
     }
   };
 
+  const marks = useMemo(() => marksByVideo(state), [state.lists, state.listData]); // eslint-disable-line react-hooks/exhaustive-deps
+  const removing = useMemo(() => removingIds(state), [state.source, state.pendingRemoval, state.operations]); // eslint-disable-line react-hooks/exhaustive-deps
+  const addBack = useCallback(
+    (videoId: string) => {
+      controller.addBack([videoId]);
+    },
+    [controller],
+  );
+  const onAddBack = state.source.kind === 'list' ? addBack : undefined;
+  const viewProps = { controller, state, entries, marks, removing, onAddBack, focusedId, onFocusRow: focusRow, initialRect };
+
   const selectedIds = [...state.selection.ids];
   const videoIdsOf = (entryIds: string[]) => {
     const byId = new Map(state.list?.entries.map((e) => [e.entryId, e.videoId]) ?? []);
@@ -184,11 +196,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
             onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
           />
           <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage(controller.visible())} />
-          {view === 'grid' ? (
-            <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
-          ) : (
-            <VideoList controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
-          )}
+          {view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />}
         </main>
       </div>
       <div className={toastClasses.stack} data-toasts data-raised={selectedIds.length > 0 && triage === null}>

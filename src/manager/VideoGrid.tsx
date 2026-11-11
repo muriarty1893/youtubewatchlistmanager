@@ -2,7 +2,8 @@ import { useElementSize, useMergedRef } from '@mantine/hooks';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useEffect, useRef } from 'react';
 import type { AppState, Controller } from '../app/controller';
-import type { Entry } from '../youtube/types';
+import type { Row } from '../app/types';
+import { NO_MARKS, type ListMark } from './listMarks';
 import { useRowGestures } from './useRowGestures';
 import { VideoCard } from './VideoCard';
 import classes from './VideoGrid.module.css';
@@ -21,7 +22,13 @@ export function gridColumns(width: number): number {
 export interface VideoViewProps {
   controller: Controller;
   state: AppState;
-  entries: Entry[];
+  entries: Row[];
+  /** videoId → the lists it is in */
+  marks: Map<string, ListMark[]>;
+  /** entries waiting to be removed from what is open */
+  removing: ReadonlySet<string>;
+  /** list views: Add back for videos not in Watch Later */
+  onAddBack?: ((videoId: string) => void) | undefined;
   focusedId: string | null;
   onFocusRow: (entryId: string) => void;
   initialRect?: { width: number; height: number } | undefined;
@@ -40,7 +47,7 @@ export function fixedRect(initialRect: VideoViewProps['initialRect']) {
     : {};
 }
 
-export function VideoGrid({ controller, state, entries, focusedId, onFocusRow, initialRect }: VideoViewProps) {
+export function VideoGrid({ controller, state, entries, marks, removing, onAddBack, focusedId, onFocusRow, initialRect }: VideoViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const { ref: sizeRef, width: measured } = useElementSize<HTMLDivElement>();
   const ref = useMergedRef(scrollRef, sizeRef);
@@ -83,9 +90,11 @@ export function VideoGrid({ controller, state, entries, focusedId, onFocusRow, i
                 key={e.entryId}
                 entry={e}
                 selected={state.selection.ids.has(e.entryId)}
-                pending={state.pendingRemoval.has(e.entryId)}
+                pending={e.adding ? 'adding' : removing.has(e.entryId) ? 'removing' : null}
                 isNew={state.newIds.has(e.videoId)}
                 focused={e.entryId === focusedId}
+                marks={marks.get(e.videoId) ?? NO_MARKS}
+                onAddBack={onAddBack}
                 onCheck={onCheck}
               />
             ))}

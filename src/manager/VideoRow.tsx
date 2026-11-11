@@ -1,15 +1,20 @@
-import { Anchor, Badge, Checkbox } from '@mantine/core';
+import { Anchor, Badge, Button, Checkbox } from '@mantine/core';
 import { IconGripVertical } from '@tabler/icons-react';
 import { memo } from 'react';
-import type { Entry } from '../youtube/types';
+import type { Row } from '../app/types';
 import { formatDuration, thumbFor, watchUrl } from './format';
+import type { ListMark } from './listMarks';
+import { ListMarks } from './ListMarks';
+import type { RowPending } from './VideoCard';
 import classes from './VideoRow.module.css';
 
 export interface VideoRowProps {
-  entry: Entry;
+  entry: Row;
   top: number;
   selected: boolean;
-  pending: boolean;
+  pending: RowPending;
+  marks: ListMark[];
+  onAddBack?: ((videoId: string) => void) | undefined;
   isNew: boolean;
   focused: boolean;
   canReorder: boolean;
@@ -17,7 +22,8 @@ export interface VideoRowProps {
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, isNew, focused, canReorder, dropBefore, onCheck }: VideoRowProps) {
+export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, onAddBack, isNew, focused, canReorder, dropBefore, onCheck }: VideoRowProps) {
+  const outside = onAddBack !== undefined && e.wlEntryId === null && !e.adding;
   return (
     <div
       className={classes.row}
@@ -27,10 +33,10 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
       data-video-id={e.videoId}
       data-selected={selected}
       data-focused={focused}
-      data-pending={pending}
+      data-pending={pending !== null}
       data-drop-before={dropBefore}
     >
-      {canReorder ? (
+      {canReorder && !e.adding ? (
         <span className={classes.handle} draggable data-handle aria-label="Drag to reorder" title="Drag to reorder">
           <IconGripVertical size={14} />
         </span>
@@ -58,11 +64,22 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
               New
             </Badge>
           )}
-          {pending && (
+          {pending !== null && (
             <Badge size="xs" variant="light" color="gray">
-              Removing…
+              {pending === 'adding' ? 'Adding…' : 'Removing…'}
             </Badge>
           )}
+          {outside && (
+            <>
+              <Badge size="xs" variant="light" color="gray">
+                Not in Watch Later
+              </Badge>
+              <Button size="compact-xs" variant="subtle" onClick={() => onAddBack(e.videoId)}>
+                Add back
+              </Button>
+            </>
+          )}
+          <ListMarks marks={marks} />
         </div>
       </div>
       <span className={classes.num}>{formatDuration(e.durationSec)}</span>

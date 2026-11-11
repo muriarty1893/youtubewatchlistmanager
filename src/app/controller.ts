@@ -157,6 +157,22 @@ const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : '
 /** YouTube's limit, for Watch Later and for every playlist */
 export const LIST_CAP = 5000;
 const isActive = (op: Operation) => op.status === 'queued' || op.status === 'running' || op.status === 'paused';
+
+/** A row for a video known only by its id and title. */
+const placeholderEntry = (videoId: string, title: string): Entry => ({
+  entryId: '',
+  videoId,
+  position: 0,
+  title,
+  channelName: null,
+  channelId: null,
+  durationSec: null,
+  publishedText: null,
+  progressPct: null,
+  thumbnailUrl: null,
+  isShort: false,
+  available: true,
+});
 const onWatchLater = (op: Operation) => (op.playlistId ?? 'WL') === 'WL';
 const isDone = (state: string) => state === 'confirmed' || state === 'already';
 
@@ -1023,11 +1039,28 @@ export function createController(d: ControllerDeps): Controller {
     return r;
   };
 
-  let memo: { list: CachedList | null; query: ViewQuery; order: string[]; source: Source; data: CachedList | undefined; out: Row[] } | null = null;
+  let memo: {
+    list: CachedList | null;
+    query: ViewQuery;
+    order: string[];
+    source: Source;
+    data: CachedList | undefined;
+    ops: Operation[];
+    out: Row[];
+  } | null = null;
   function visible(): Row[] {
     const { list, query, customOrder, source } = state;
     const data = source.kind === 'list' ? state.listData[source.id] : undefined;
-    if (memo && memo.list === list && memo.query === query && memo.order === customOrder && memo.source === source && memo.data === data) {
+    const ops = source.kind === 'list' ? state.operations : [];
+    if (
+      memo &&
+      memo.list === list &&
+      memo.query === query &&
+      memo.order === customOrder &&
+      memo.source === source &&
+      memo.data === data &&
+      memo.ops === ops
+    ) {
       return memo.out;
     }
     let out: Row[] = [];
@@ -1035,11 +1068,28 @@ export function createController(d: ControllerDeps): Controller {
       out = list === null ? [] : applyView(list.entries, query, customOrder).map(wlRow);
     } else if (data !== undefined) {
       const inWl = new Map((list?.entries ?? []).map((e) => [e.videoId, e.entryId]));
-      const rows = data.entries.map((e) => ({ ...e, wlEntryId: inWl.get(e.videoId) ?? null }));
+      const rows: Row[] = data.entries.map((e) => ({ ...e, wlEntryId: inWl.get(e.videoId) ?? null }));
+      // videos on their way into this list show at its bottom until YouTube confirms them
+      const there = new Set(data.entries.map((e) => e.videoId));
+      for (const op of ops) {
+        if (op.kind !== 'add' || op.playlistId !== source.id || !isActive(op)) continue;
+        for (const i of op.items) {
+          if ((i.state !== 'queued' && i.state !== 'sending') || there.has(i.videoId)) continue;
+          there.add(i.videoId);
+          const known = detailsFor(i.videoId);
+          rows.push({
+            ...(known ?? placeholderEntry(i.videoId, i.title)),
+            entryId: `adding:${i.videoId}`,
+            position: rows.length,
+            wlEntryId: inWl.get(i.videoId) ?? null,
+            adding: true,
+          });
+        }
+      }
       // a list's own order is YouTube's playlist order ("List order")
-      out = applyView(rows, { ...query, oldestN: null }, data.entries.map((e) => e.videoId));
+      out = applyView(rows, { ...query, oldestN: null }, rows.map((e) => e.videoId));
     }
-    memo = { list, query, order: customOrder, source, data, out };
+    memo = { list, query, order: customOrder, source, data, ops, out };
     return out;
   }
 

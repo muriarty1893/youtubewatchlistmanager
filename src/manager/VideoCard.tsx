@@ -1,22 +1,38 @@
-import { Anchor, Badge, Checkbox } from '@mantine/core';
+import { Anchor, Badge, Button, Checkbox } from '@mantine/core';
 import { memo } from 'react';
-import type { Entry } from '../youtube/types';
+import type { Row } from '../app/types';
 import { fmt, formatDuration, thumbFor, watchUrl } from './format';
+import type { ListMark } from './listMarks';
+import { ListMarks } from './ListMarks';
 import classes from './VideoCard.module.css';
 
+export type RowPending = 'adding' | 'removing' | null;
+
 export interface VideoCardProps {
-  entry: Entry;
+  entry: Row;
   selected: boolean;
-  pending: boolean;
+  pending: RowPending;
   isNew: boolean;
   focused: boolean;
+  /** the lists it is in */
+  marks: ListMark[];
+  /** in a list view: Add back for videos not in Watch Later */
+  onAddBack?: ((videoId: string) => void) | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, onCheck }: VideoCardProps) {
+export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, onAddBack, onCheck }: VideoCardProps) {
+  const outside = onAddBack !== undefined && e.wlEntryId === null && !e.adding;
   const meta = `${e.channelName ?? '—'}${e.publishedText ? ` · ${e.publishedText}` : ''}`;
   return (
-    <div className={classes.card} data-entry-id={e.entryId} data-video-id={e.videoId} data-selected={selected} data-focused={focused} data-pending={pending}>
+    <div
+      className={classes.card}
+      data-entry-id={e.entryId}
+      data-video-id={e.videoId}
+      data-selected={selected}
+      data-focused={focused}
+      data-pending={pending !== null}
+    >
       <div className={classes.thumb}>
         {e.available ? (
           <img src={thumbFor(e.videoId, e.thumbnailUrl)} loading="lazy" alt="" draggable={false} />
@@ -39,6 +55,7 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
       <div className={classes.meta} title={meta} data-meta>
         {meta}
       </div>
+      <ListMarks marks={marks} />
       <div className={classes.chips}>
         {!e.available && (
           <>
@@ -53,10 +70,20 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
             New
           </Badge>
         )}
-        {pending && (
+        {pending !== null && (
           <Badge size="xs" variant="light" color="gray">
-            Removing…
+            {pending === 'adding' ? 'Adding…' : 'Removing…'}
           </Badge>
+        )}
+        {outside && (
+          <>
+            <Badge size="xs" variant="light" color="gray">
+              Not in Watch Later
+            </Badge>
+            <Button size="compact-xs" variant="subtle" onClick={() => onAddBack(e.videoId)}>
+              Add back
+            </Button>
+          </>
         )}
       </div>
     </div>

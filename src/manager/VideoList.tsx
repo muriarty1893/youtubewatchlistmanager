@@ -2,6 +2,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { useCallback, useEffect, useRef, useState, type DragEvent, type PointerEvent } from 'react';
 import { isFiltered } from '../view/query';
 import { ROW_DRAG_TYPE } from './dnd';
+import { NO_MARKS } from './listMarks';
 import { useRowGestures } from './useRowGestures';
 import { fixedRect, type VideoViewProps } from './VideoGrid';
 import classes from './VideoGrid.module.css';
@@ -10,10 +11,12 @@ import { VideoRow } from './VideoRow';
 export const ROW_HEIGHT = 64;
 const EDGE_PX = 40;
 
-export function VideoList({ controller, state, entries, focusedId, onFocusRow, initialRect }: VideoViewProps) {
+export function VideoList({ controller, state, entries, marks, removing, onAddBack, focusedId, onFocusRow, initialRect }: VideoViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
-  const canReorder = state.query.sort === 'custom' && !isFiltered(state.query);
+  const src = state.source;
+  // Custom order in Watch Later, List order in a list: reordering is a YouTube write there
+  const canReorder = state.query.sort === 'custom' && !state.query.desc && !isFiltered(state.query) && src.kind !== 'draft';
   const virtualizer = useVirtualizer({
     count: entries.length,
     getScrollElement: () => scrollRef.current,
@@ -78,9 +81,16 @@ export function VideoList({ controller, state, entries, focusedId, onFocusRow, i
         e.preventDefault();
         e.stopPropagation();
         const before = rowOf(e)?.dataset.videoId;
+        const beforeEntry = rowOf(e)?.dataset.entryId;
         setDropTarget(null);
         const ids = JSON.parse(raw) as string[];
-        if (before && !ids.includes(before)) controller.move(ids, { before });
+        if (!before || !beforeEntry || ids.includes(before)) return;
+        if (src.kind === 'list') {
+          const moved = ids.map((v) => entries.find((x) => x.videoId === v && !x.adding)?.entryId).filter((x): x is string => x !== undefined);
+          if (!beforeEntry.startsWith('adding:')) controller.moveInList(src.id, moved, { before: beforeEntry });
+        } else {
+          controller.move(ids, { before });
+        }
       }}
     >
       <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }}>
@@ -92,7 +102,9 @@ export function VideoList({ controller, state, entries, focusedId, onFocusRow, i
               entry={e}
               top={item.start}
               selected={state.selection.ids.has(e.entryId)}
-              pending={state.pendingRemoval.has(e.entryId)}
+              pending={e.adding ? 'adding' : removing.has(e.entryId) ? 'removing' : null}
+              marks={marks.get(e.videoId) ?? NO_MARKS}
+              onAddBack={onAddBack}
               isNew={state.newIds.has(e.videoId)}
               focused={e.entryId === focusedId}
               canReorder={canReorder}

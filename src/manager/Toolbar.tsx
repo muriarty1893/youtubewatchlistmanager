@@ -15,6 +15,8 @@ const SORTS: Array<[SortKey, string]> = [
   ['duration', 'Length'],
   ['published', 'Published'],
 ];
+/** In a list, its own order (the playlist's on YouTube) is "List order". */
+const LIST_SORTS: Array<[SortKey, string]> = [['custom', 'List order'], ...SORTS.slice(2)];
 
 const LENGTH_LABEL: Record<DurationPreset, string> = {
   shorts: 'Shorts',
@@ -39,20 +41,23 @@ export interface ToolbarProps {
 
 export function Toolbar({ controller, state, matching, view, onView, onTriage }: ToolbarProps) {
   const q = state.query;
-  const total = state.list?.entries.length ?? 0;
+  const src = state.source;
+  const data = src.kind === 'list' ? state.listData[src.id] : undefined;
+  const loaded = src.kind === 'wl' ? state.list !== null : src.kind === 'draft' || data !== undefined;
+  const total = src.kind === 'wl' ? (state.list?.entries.length ?? 0) : (data?.entries.length ?? 0);
   const set = (patch: Partial<ViewQuery>) => controller.setQuery(patch);
 
   const pills: Array<[label: string, clear: () => void]> = [
     ...q.channels.map((ch): [string, () => void] => [ch || 'No channel', () => set({ channels: q.channels.filter((c) => c !== ch) })]),
     ...(q.duration !== null ? [[lengthLabel(q.duration), () => set({ duration: null })] as [string, () => void]] : []),
-    ...(q.oldestN !== null ? [[`Oldest ${fmt(q.oldestN)}`, () => set({ oldestN: null })] as [string, () => void]] : []),
+    ...(q.oldestN !== null && src.kind === 'wl' ? [[`Oldest ${fmt(q.oldestN)}`, () => set({ oldestN: null })] as [string, () => void]] : []),
     ...(q.unavailableOnly ? [['Unavailable', () => set({ unavailableOnly: false })] as [string, () => void]] : []),
   ];
 
   return (
     <div className={classes.toolbar}>
       <span className={classes.count}>
-        {state.list === null ? 'Loading your list…' : isFiltered(q) ? `${fmt(matching)} of ${fmt(total)} match` : `${fmt(total)} videos`}
+        {!loaded ? 'Loading your list…' : isFiltered(q) ? `${fmt(matching)} of ${fmt(total)} match` : `${fmt(total)} video${total === 1 ? '' : 's'}`}
       </span>
       {pills.map(([label, clear]) => (
         // Mantine hides the remove button from keyboards and screen readers (it's built for PillsInput): undo that
@@ -66,7 +71,7 @@ export function Toolbar({ controller, state, matching, view, onView, onTriage }:
         size="xs"
         value={q.sort}
         onChange={(e) => set({ sort: e.currentTarget.value as SortKey })}
-        data={SORTS.map(([value, label]) => ({ value, label }))}
+        data={(src.kind === 'wl' ? SORTS : LIST_SORTS).map(([value, label]) => ({ value, label }))}
       />
       <Tooltip label={q.desc ? 'Sorted descending' : 'Sorted ascending'}>
         <ActionIcon variant={q.desc ? 'light' : 'default'} size="md" aria-label="Reverse sort" aria-pressed={q.desc} onClick={() => set({ desc: !q.desc })}>
@@ -83,7 +88,7 @@ export function Toolbar({ controller, state, matching, view, onView, onTriage }:
         ]}
       />
       <Button size="xs" variant="light" leftSection={<IconLayersSubtract size={15} />} disabled={matching === 0} onClick={onTriage}>
-        {state.list === null ? 'Triage' : `Triage ${fmt(matching)}`}
+        {!loaded ? 'Triage' : `Triage ${fmt(matching)}`}
       </Button>
     </div>
   );
