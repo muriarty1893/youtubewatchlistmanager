@@ -39,4 +39,6 @@ const controller = createController({
 });
 
 createRoot(document.getElementById('root')!).render(<ManagerRoot controller={controller} />);
+// the app opens on Home
+void controller.openSource({ kind: 'home' });
 void controller.start();

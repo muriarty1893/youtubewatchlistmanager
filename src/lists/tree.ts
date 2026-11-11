@@ -13,9 +13,11 @@ export interface ListLayout {
   collapsed: string[];
   /** the order the user dragged lists into (sort 'custom'); lists missing from it go last */
   order: string[];
+  /** lists pinned to Home */
+  pinned: string[];
 }
 
-export const DEFAULT_LAYOUT: ListLayout = { sort: 'created', desc: false, parent: {}, collapsed: [], order: [] };
+export const DEFAULT_LAYOUT: ListLayout = { sort: 'created', desc: false, parent: {}, collapsed: [], order: [], pinned: [] };
 
 export interface TreeList {
   id: string;

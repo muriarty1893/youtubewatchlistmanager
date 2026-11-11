@@ -16,3 +16,5 @@
 .draft { font-style: italic; }
 .lists { display: flex; flex-direction: column; gap: 2px; }
 .pageLabel { display: inline-flex; align-items: center; gap: 6px; }
+.archive { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--wlm-border); }
+.sidebar { min-height: 100%; }

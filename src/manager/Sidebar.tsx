@@ -1,9 +1,10 @@
 import { Badge, Button, Checkbox, Chip, NavLink, NumberInput, ScrollArea, SegmentedControl, Switch, Text, TextInput } from '@mantine/core';
-import { IconClock, IconSearch } from '@tabler/icons-react';
+import { IconClock, IconHome, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import { NO_FILTERS, channelCounts, filterCount, isFiltered, normalizeText, type DurationPreset, type ViewQuery } from '../view/query';
 import { fmt } from './format';
+import { ArchiveItem } from './ArchiveItem';
 import { ListsSection } from './ListsSection';
 import classes from './Sidebar.module.css';
 
@@ -68,6 +69,14 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
         <>
           <NavLink
             component="button"
+            active={src.kind === 'home'}
+            label="Home"
+            leftSection={<IconHome size={16} />}
+            style={{ borderRadius: 8 }}
+            onClick={() => void controller.openSource({ kind: 'home' })}
+          />
+          <NavLink
+            component="button"
             active={src.kind === 'wl'}
             label="Watch Later"
             leftSection={<IconClock size={16} />}
@@ -77,6 +86,7 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
           />
 
           {state.listsEnabled && <ListsSection controller={controller} state={state} />}
+          {state.listsEnabled && <ArchiveItem controller={controller} state={state} />}
         </>
       ) : (
         <>

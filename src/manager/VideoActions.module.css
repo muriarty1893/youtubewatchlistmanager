@@ -1,0 +1,6 @@
+.actions { margin-left: auto; display: inline-flex; gap: 2px; flex: none; }
+.btn { opacity: 0; transition: opacity 0.15s ease; }
+.btn[data-on='true'], .btn:focus-visible { opacity: 1; }
+:global([data-entry-id]:hover) .btn, :global([data-entry-id][data-focused='true']) .btn { opacity: 1; }
+@media (hover: none) { .btn { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .btn { transition: none; } }

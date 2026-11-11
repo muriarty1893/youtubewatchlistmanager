@@ -4,6 +4,7 @@ export type Shortcut = [keys: string[], action: string];
 
 export const MAIN_SHORTCUTS: Shortcut[] = [
   [['/'], 'Search'],
+  [['H'], 'Go to Home'],
   [['j', 'k'], 'Move down / up'],
   [['x'], 'Select or unselect the focused video'],
   [['Shift+j', 'Shift+k'], 'Extend the selection'],

@@ -75,7 +75,7 @@ export interface ListDraft {
 }
 
 /** What the main view shows. */
-export type Source = { kind: 'wl' } | { kind: 'list'; id: string } | { kind: 'draft'; id: string };
+export type Source = { kind: 'home' } | { kind: 'wl' } | { kind: 'list'; id: string } | { kind: 'draft'; id: string };
 
 /**
  * A video in the view; in a list, `entryId` is the list's entry and `wlEntryId` its Watch Later

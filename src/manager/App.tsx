@@ -3,7 +3,7 @@ import { IconChevronDown, IconPlaylistAdd } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
 import type { HistoryRecord, Row, Source } from '../app/types';
-import { NO_FILTERS, isFiltered } from '../view/query';
+import { NO_FILTERS, isFiltered, type ViewQuery } from '../view/query';
 import { descendants, parentOf } from '../lists/tree';
 import { dividerToken, withDividers, type ViewItem } from '../order/order';
 import { DIVIDER_DRAG_TYPE } from './DividerLine';
@@ -18,7 +18,11 @@ import { ConfirmModal } from './ConfirmModal';
 import { isLinkDrag } from './dnd';
 import { DropOverlay } from './DropOverlay';
 import { EmptyState, LoadingVideos } from './EmptyState';
-import { fmt } from './format';
+import { Dashboard } from './Dashboard';
+import type { BookmarkLink } from './dashboard';
+import { fmt, watchUrl } from './format';
+import { copyText } from './clipboard';
+import type { RowActions } from './VideoActions';
 import { isTypingTarget } from './keyboard';
 import { marksByVideo, removingIds } from './listMarks';
 import { Header } from './Header';
@@ -222,7 +226,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
       return;
     }
     const to = place(key);
-    if (to === null || s.kind === 'draft') return;
+    if (to === null || s.kind === 'draft' || s.kind === 'home') return;
     if (s.kind === 'wl') {
       if (typeof to === 'object' && videoIds.includes(to.before)) return;
       controller.move(videoIds, to);
@@ -236,6 +240,17 @@ export function App({ controller, transport, initialRect }: AppProps) {
     } else controller.moveInListOrder(s.id, moved, to);
   };
 
+  /** Home's links: open a view, with a sort or filters when given (other filters off then). */
+  const openFromHome = (source: Source, q?: Partial<ViewQuery>) => {
+    void controller.openSource(source);
+    if (q !== undefined) controller.setQuery({ ...NO_FILTERS, ...q });
+  };
+  const openBookmark = (b: BookmarkLink) => {
+    void controller.openSource(b.source);
+    controller.setQuery({ ...NO_FILTERS, sort: 'custom', desc: false });
+    setJump((j) => ({ id: b.id, n: (j?.n ?? 0) + 1 }));
+  };
+
   /** A new bookmark line: above the first selected video, else the focused one, else at the top. */
   function addDivider() {
     if (!showDividers) {
@@ -245,7 +260,22 @@ export function App({ controller, transport, initialRect }: AppProps) {
     const first = entries.find((r) => state.selection.ids.has(r.entryId) && !r.adding) ?? entries.find((r) => r.entryId === focusedId && !r.adding);
     setNameDialog({ kind: 'add', place: first ? { before: orderKey(first) } : 'top' });
   }
-  const onWatched = useCallback((videoId: string) => controller.markWatched([videoId]), [controller]);
+  const openTitle = srcNow.kind === 'list' ? (state.lists.find((l) => l.id === srcNow.id)?.title ?? 'the list') : 'Watch Later';
+  const actions = useMemo<RowActions | undefined>(() => {
+    if (srcNow.kind === 'draft') return undefined;
+    const listId = srcNow.kind === 'list' ? srcNow.id : null;
+    return {
+      onWatched: (videoId) => controller.markWatched([videoId]),
+      onCopyLink: (videoId) => {
+        void copyText(watchUrl(videoId)).then((ok) => setAddResult(ok ? { text: 'Link copied', problem: false } : { text: "Couldn't copy the link", problem: true }));
+      },
+      onDelete: (entryId) => {
+        if (listId === null) controller.remove([entryId]);
+        else controller.removeFromList(listId, [entryId]);
+      },
+      deleteFrom: openTitle,
+    };
+  }, [controller, srcNow, openTitle]);
   const renameDivider = useCallback((id: string) => setNameDialog({ kind: 'rename', id }), []);
   const deleteDivider = useCallback((id: string) => controller.deleteDivider(id), [controller]);
 
@@ -263,7 +293,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     onDropAt,
     onRenameDivider: renameDivider,
     onDeleteDivider: deleteDivider,
-    onWatched,
+    actions,
     jump,
   };
 
@@ -285,7 +315,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
 
   // nothing to show yet: placeholders while loading, else what to do next (nothing while it failed)
   const loading = src.kind === 'wl' ? state.list === null && state.sync.phase !== 'error' : src.kind === 'list' && state.listLoading === src.id;
-  const hasData = src.kind === 'wl' ? state.list !== null : src.kind === 'draft' || state.listData[src.id] !== undefined;
+  const hasData = src.kind === 'wl' ? state.list !== null : src.kind === 'draft' || src.kind === 'home' || state.listData[src.id] !== undefined;
   const emptyKind = !hasData ? null : isFiltered(state.query) ? 'no-matches' : src.kind === 'wl' ? 'watch-later' : 'list';
 
   // the selection as rows of what is open
@@ -335,35 +365,41 @@ export function App({ controller, transport, initialRect }: AppProps) {
         </aside>
         <main className={classes.main}>
           <Banners controller={controller} state={state} />
-          <ListHeader
-            state={state}
-            controller={controller}
-            onMove={() => setListDialog('move')}
-            onRename={() => setListDialog('rename')}
-            onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
-          />
-          <Toolbar
-            controller={controller}
-            state={state}
-            matching={entries.length}
-            view={view}
-            onView={setView}
-            onTriage={() => setTriage({ entries: controller.visible().filter((r) => !r.adding), source: state.source })}
-            bookmarks={bookmarks}
-            shown={entries}
-            onJump={(id) => setJump((j) => ({ id, n: (j?.n ?? 0) + 1 }))}
-            onAddDivider={src.kind !== 'draft' && hasData ? addDivider : undefined}
-          />
-          {loading ? (
-            <LoadingVideos view={view} />
-          ) : entries.length > 0 ? (
-            view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />
-          ) : emptyKind !== null ? (
-            <EmptyState
-              kind={emptyKind}
-              onClearFilters={() => controller.setQuery(NO_FILTERS)}
-            />
-          ) : null}
+          {src.kind === 'home' ? (
+            <Dashboard controller={controller} state={state} onOpen={openFromHome} onBookmark={openBookmark} />
+          ) : (
+            <>
+              <ListHeader
+                state={state}
+                controller={controller}
+                onMove={() => setListDialog('move')}
+                onRename={() => setListDialog('rename')}
+                onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
+              />
+              <Toolbar
+                controller={controller}
+                state={state}
+                matching={entries.length}
+                view={view}
+                onView={setView}
+                onTriage={() => setTriage({ entries: controller.visible().filter((r) => !r.adding), source: state.source })}
+                bookmarks={bookmarks}
+                shown={entries}
+                onJump={(id) => setJump((j) => ({ id, n: (j?.n ?? 0) + 1 }))}
+                onAddDivider={src.kind !== 'draft' && hasData ? addDivider : undefined}
+              />
+              {loading ? (
+                <LoadingVideos view={view} />
+              ) : entries.length > 0 ? (
+                view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />
+              ) : emptyKind !== null ? (
+                <EmptyState
+                  kind={emptyKind}
+                  onClearFilters={() => controller.setQuery(NO_FILTERS)}
+                />
+              ) : null}
+            </>
+          )}
         </main>
       </div>
       <div className={toastClasses.stack} data-toasts data-raised={selectedIds.length > 0 && triage === null}>

@@ -8,6 +8,7 @@ import { DIVIDER_DRAG_TYPE, DividerLine } from './DividerLine';
 import { ROW_DRAG_TYPE } from './dnd';
 import { NO_MARKS, type ListMark } from './listMarks';
 import { useRowGestures } from './useRowGestures';
+import type { RowActions } from './VideoActions';
 import { VideoCard } from './VideoCard';
 import classes from './VideoGrid.module.css';
 
@@ -42,8 +43,8 @@ export interface VideoViewProps {
   onDropAt: (data: DataTransfer, key: string | null) => void;
   onRenameDivider: (id: string) => void;
   onDeleteDivider: (id: string) => void;
-  /** marks a video watched or not */
-  onWatched?: ((videoId: string) => void) | undefined;
+  /** the buttons under each video */
+  actions?: RowActions | undefined;
   /** a bookmark to scroll to (n changes on every jump) */
   jump?: { id: string; n: number } | null | undefined;
 }
@@ -207,7 +208,7 @@ export function VideoGrid(p: VideoViewProps) {
                   marks={marks.get(e.videoId) ?? NO_MARKS}
                   dropBefore={dropTarget === e.entryId}
                   watched={state.watched.has(e.videoId)}
-                  onWatched={p.onWatched}
+                  actions={p.actions}
                   onCheck={onCheck}
                 />
               ))}

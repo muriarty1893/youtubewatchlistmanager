@@ -147,7 +147,7 @@ export function VideoList(p: VideoViewProps) {
               canReorder={canReorder}
               dropBefore={dropTarget === e.entryId}
               watched={state.watched.has(e.videoId)}
-              onWatched={p.onWatched}
+              actions={p.actions}
               onCheck={onCheck}
             />
           );

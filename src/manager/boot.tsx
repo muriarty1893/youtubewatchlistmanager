@@ -6,6 +6,7 @@ import { connectBridge } from '../bridge/client';
 import { NS, messagePortAdapter } from '../bridge/protocol';
 import { isHostEvent } from '../host/messages';
 import { waitForHostPort } from '../host/receivePort';
+import { chromeSyncKV } from '../store/shared';
 import { chromeKV, type KV } from '../store/kv';
 import { serializeError } from '../youtube/errors';
 import { createPlaylistsApi } from '../youtube/playlists';
@@ -56,6 +57,8 @@ export async function bootApp(win: Window, rootEl: HTMLElement, deps: BootDeps =
     api: playlists.playlist('WL'),
     playlists,
     kv: deps.kv ?? chromeKV(),
+    // what follows the user to their other computers (absent in tests that pass their own storage)
+    ...(deps.kv === undefined ? { shared: chromeSyncKV() } : {}),
     now: deps.now ?? (() => Date.now()),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     newId: () => crypto.randomUUID(),
@@ -74,5 +77,7 @@ export async function bootApp(win: Window, rootEl: HTMLElement, deps: BootDeps =
   });
 
   root.render(<ManagerRoot controller={controller} transport={transport} />);
+  // the app opens on Home
+  void controller.openSource({ kind: 'home' });
   void controller.start();
 }

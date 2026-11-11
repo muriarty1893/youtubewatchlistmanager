@@ -106,6 +106,10 @@ export function useShortcuts(a: ShortcutArgs) {
         }
         break;
       }
+      case 'h':
+        e.preventDefault();
+        void a.controller.openSource({ kind: 'home' });
+        break;
       case 'b':
         if (a.addDivider) {
           e.preventDefault();

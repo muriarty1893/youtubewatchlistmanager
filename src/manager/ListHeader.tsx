@@ -1,7 +1,7 @@
 // The header of an open list or draft: its color, name, counts, where it sits (its parent and
 // sublists) and its menu.
 import { ActionIcon, Anchor, Button, Group, Menu, Text, Title, Tooltip } from '@mantine/core';
-import { IconDots, IconEyeOff, IconFolderSymlink, IconPencil, IconTrash } from '@tabler/icons-react';
+import { IconDots, IconEyeOff, IconFolderSymlink, IconPencil, IconPin, IconPinnedOff, IconTrash } from '@tabler/icons-react';
 import type { AppState, Controller } from '../app/controller';
 import { parentOf, treeRows } from '../lists/tree';
 import { sumDuration, totalTime } from '../view/query';
@@ -96,6 +96,14 @@ export function ListHeader({ state, controller, onRename, onDelete, onMove }: Li
           <Menu.Item leftSection={<IconPencil size={14} />} onClick={onRename} disabled={list?.pending === 'deleting'}>
             Rename…
           </Menu.Item>
+          {list && (
+            <Menu.Item
+              leftSection={state.listLayout.pinned.includes(list.id) ? <IconPinnedOff size={14} /> : <IconPin size={14} />}
+              onClick={() => controller.togglePinned(list.id)}
+            >
+              {state.listLayout.pinned.includes(list.id) ? 'Unpin from Home' : 'Pin to Home'}
+            </Menu.Item>
+          )}
           {list && (
             <Menu.Item leftSection={<IconFolderSymlink size={14} />} onClick={onMove}>
               Move into another list…

@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { EMPTY_QUERY } from '../../src/view/query';
 import type { Entry } from '../../src/youtube/types';
@@ -23,13 +23,13 @@ test('the Watch Later item shows the total; Filters is its own page of the side 
   const { c } = await renderManager(vids(30), { pageSize: 100, details: threeChannels() });
   expect(screen.queryByRole('checkbox', { name: 'Alpha' })).toBeNull();
   fireEvent.click(screen.getByRole('radio', { name: /Filters/ }));
-  expect(screen.queryByRole('button', { name: /Watch Later/ })).toBeNull();
+  expect(within(screen.getByRole('complementary', { name: 'Sidebar' })).queryByRole('button', { name: /Watch Later/ })).toBeNull();
   fireEvent.click(screen.getByRole('checkbox', { name: 'Alpha' }));
   // the page's label counts the filters that are on
   expect(screen.getByLabelText('1 on')).toBeTruthy();
   act(() => c.setQuery({ channels: [] }));
   fireEvent.click(screen.getByRole('radio', { name: /Lists/ }));
-  expect(screen.getByRole('button', { name: /Watch Later/ }).textContent).toContain('30');
+  expect(within(screen.getByRole('complementary', { name: 'Sidebar' })).getByRole('button', { name: /^Watch Later/ }).textContent).toContain('30');
 });
 
 test('checking a channel filters to it', async () => {

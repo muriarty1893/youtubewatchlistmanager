@@ -32,7 +32,7 @@ async function inTriage(n = 5) {
 
 test('triage buttons keep the focus on triage, and a held Enter on a focused button does nothing more', async () => {
   const { c } = await inTriage();
-  const remove = screen.getByRole('button', { name: /^Remove from Watch Later/ });
+  const remove = screen.getByRole('button', { name: /^Remove from Watch Later(?!:)/ });
   expect(fireEvent.mouseDown(remove)).toBe(false); // a click doesn't move the focus onto the button
   fireEvent.click(remove);
   expect(fireEvent.keyDown(remove, { key: 'Enter', repeat: true })).toBe(false); // the repeat is swallowed

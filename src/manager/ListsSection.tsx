@@ -4,7 +4,7 @@
 import { ActionIcon, Button, Menu, NavLink, Text, TextInput, Tooltip, UnstyledButton } from '@mantine/core';
 import { IconCheck, IconChevronDown, IconChevronRight, IconDots, IconDownload, IconPlus, IconRefresh, IconSortAscending, IconSortDescending } from '@tabler/icons-react';
 import { useMemo, useState, type DragEvent } from 'react';
-import type { AppState, Controller, ListTarget } from '../app/controller';
+import { archiveListOf, type AppState, type Controller, type ListTarget } from '../app/controller';
 import type { ListDraft, Operation } from '../app/types';
 import { treeRows, type ListSort } from '../lists/tree';
 import { ROW_DRAG_TYPE } from './dnd';
@@ -44,7 +44,9 @@ export function ListsSection({ controller, state }: { controller: Controller; st
   const [importing, setImporting] = useState(false);
   const src = state.source;
   const layout = state.listLayout;
-  const rows = useMemo(() => treeRows(state.lists, layout), [state.lists, layout]);
+  // the archive sits at the bottom of the side panel, not among the lists
+  const archive = archiveListOf(state);
+  const rows = useMemo(() => treeRows(state.lists.filter((l) => l.id !== archive?.id), layout), [state.lists, layout, archive?.id]);
 
   const stopNaming = () => {
     setNaming(false);

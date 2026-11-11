@@ -5,7 +5,7 @@ import { fmt, formatDuration, thumbFor, watchUrl } from './format';
 import type { ListMark } from './listMarks';
 import { ListMarks } from './ListMarks';
 import classes from './VideoCard.module.css';
-import { WatchedButton } from './WatchedButton';
+import { VideoActions, type RowActions } from './VideoActions';
 
 export type RowPending = 'adding' | 'removing' | null;
 
@@ -20,11 +20,12 @@ export interface VideoCardProps {
   /** a dragged video would land right before this one */
   dropBefore?: boolean;
   watched?: boolean;
-  onWatched?: ((videoId: string) => void) | undefined;
+  /** watched / copy link / remove buttons (absent: none) */
+  actions?: RowActions | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, dropBefore = false, watched = false, onWatched, onCheck }: VideoCardProps) {
+export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, dropBefore = false, watched = false, actions, onCheck }: VideoCardProps) {
   const meta = `${e.channelName ?? '—'}${e.publishedText ? ` · ${e.publishedText}` : ''}`;
   return (
     <div
@@ -46,7 +47,6 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
         )}
         {e.durationSec !== null && <span className={classes.duration}>{formatDuration(e.durationSec)}</span>}
         {e.progressPct !== null && <span className={classes.progress} style={{ width: `${e.progressPct}%` }} />}
-        {onWatched && !e.adding && <WatchedButton className={classes.watch} watched={watched} title={e.title} onClick={() => onWatched(e.videoId)} />}
         <Checkbox
           className={classes.check}
           aria-label={`Select ${e.title}`}
@@ -86,6 +86,7 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
             {pending === 'adding' ? 'Adding…' : 'Removing…'}
           </Badge>
         )}
+        {actions && !e.adding && <VideoActions actions={actions} videoId={e.videoId} entryId={e.entryId} title={e.title} watched={watched} />}
       </div>
     </div>
   );

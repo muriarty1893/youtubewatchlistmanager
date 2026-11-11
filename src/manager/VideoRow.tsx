@@ -7,7 +7,7 @@ import type { ListMark } from './listMarks';
 import { ListMarks } from './ListMarks';
 import type { RowPending } from './VideoCard';
 import classes from './VideoRow.module.css';
-import { WatchedButton } from './WatchedButton';
+import { VideoActions, type RowActions } from './VideoActions';
 
 export interface VideoRowProps {
   entry: Row;
@@ -20,11 +20,11 @@ export interface VideoRowProps {
   canReorder: boolean;
   dropBefore: boolean;
   watched?: boolean;
-  onWatched?: ((videoId: string) => void) | undefined;
+  actions?: RowActions | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, isNew, focused, canReorder, dropBefore, watched = false, onWatched, onCheck }: VideoRowProps) {
+export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, isNew, focused, canReorder, dropBefore, watched = false, actions, onCheck }: VideoRowProps) {
   return (
     <div
       className={classes.row}
@@ -84,11 +84,7 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
         {e.publishedText ?? ''}
       </span>
       <span className={classes.num}>{e.progressPct !== null ? `${e.progressPct}%` : ''}</span>
-      {onWatched && !e.adding ? (
-        <WatchedButton className={classes.watch} watched={watched} title={e.title} onClick={() => onWatched(e.videoId)} />
-      ) : (
-        <span />
-      )}
+      {actions && !e.adding ? <VideoActions actions={actions} videoId={e.videoId} entryId={e.entryId} title={e.title} watched={watched} /> : <span />}
     </div>
   );
 });

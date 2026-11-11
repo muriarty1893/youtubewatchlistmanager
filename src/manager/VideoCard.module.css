@@ -14,9 +14,7 @@
 .card:hover .check, .card[data-selected='true'] .check, .check:focus-within { opacity: 1; }
 .title { font-size: 13px; font-weight: 600; line-height: 1.35; color: var(--wlm-text); min-height: 35px; }
 .meta { font-size: 12px; color: var(--wlm-text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chips { display: flex; gap: 6px; align-items: center; min-height: 0; flex-wrap: wrap; font-size: 11px; color: var(--wlm-text3); }
+.chips { display: flex; gap: 6px; align-items: center; min-height: 26px; flex-wrap: nowrap; min-width: 0; font-size: 11px; color: var(--wlm-text3); }
 .chips:empty { display: none; }
-.watch { position: absolute; right: 7px; top: 7px; opacity: 0; transition: opacity 0.15s ease; }
-.card:hover .watch, .watch[data-on='true'], .watch:focus-visible { opacity: 1; }
 .card[data-watched='true'] .thumb img { opacity: 0.45; filter: grayscale(0.6); }
-@media (prefers-reduced-motion: reduce) { .check, .watch { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .check { transition: none; } }

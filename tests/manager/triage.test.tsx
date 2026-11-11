@@ -58,7 +58,7 @@ test('counter and end screen', async () => {
 
 test('the buttons do what the keys do', async () => {
   const { c, spy } = await startTriage(3);
-  fireEvent.click(screen.getByRole('button', { name: /^Remove from Watch Later/ }));
+  fireEvent.click(screen.getByRole('button', { name: /^Remove from Watch Later(?!:)/ }));
   fireEvent.click(screen.getByRole('button', { name: /^Keep/ }));
   fireEvent.click(screen.getByRole('button', { name: /^Keep/ }));
   expect(spy).toHaveBeenCalledTimes(1);
