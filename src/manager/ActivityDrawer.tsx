@@ -31,10 +31,14 @@ function OperationItem({ op, controller, waitsOnStopped }: { op: Operation; cont
           {status.label}
         </Badge>
       </Group>
-      <Progress value={op.items.length === 0 ? 0 : (done / op.items.length) * 100} size={5} aria-label={`${op.label} progress`} />
-      <Text size="xs" c="dimmed">
-        {`${fmt(done)} of ${fmt(op.items.length)} done${failed > 0 ? ` · ${fmt(failed)} failed` : ''}`}
-      </Text>
+      {op.items.length > 0 && (
+        <>
+          <Progress value={(done / op.items.length) * 100} size={5} aria-label={`${op.label} progress`} />
+          <Text size="xs" c="dimmed">
+            {`${fmt(done)} of ${fmt(op.items.length)} done${failed > 0 ? ` · ${fmt(failed)} failed` : ''}`}
+          </Text>
+        </>
+      )}
       {op.error && (
         <Text size="xs" c="red">
           {op.error.message}

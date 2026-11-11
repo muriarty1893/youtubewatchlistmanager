@@ -13,6 +13,8 @@ import { DropOverlay } from './DropOverlay';
 import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
 import { Header } from './Header';
+import { ListHeader } from './ListHeader';
+import { DeleteListModal, RenameListModal } from './ListModals';
 import { NoticeToast } from './NoticeToast';
 import { SelfTestModal, type SelfTestKind } from './SelfTestModal';
 import { Toast } from './Toast';
@@ -50,6 +52,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const [dropping, setDropping] = useState(false);
   const dragDepth = useRef(0);
   const [addResult, setAddResult] = useState<{ text: string; problem: boolean } | null>(null);
+  const [listDialog, setListDialog] = useState<'rename' | 'delete' | null>(null);
   const closeAddResult = useCallback(() => setAddResult(null), []);
 
   useEffect(() => rootRef.current?.focus(), []);
@@ -85,7 +88,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     requestRemove,
     requestUndo,
     searchRef,
-    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null,
+    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -147,6 +150,14 @@ export function App({ controller, transport, initialRect }: AppProps) {
 
   const confirmCount = confirm === null ? 0 : confirm.kind === 'remove' ? confirm.ids.length : confirm.record.items.length;
 
+  const src = state.source;
+  const openList = src.kind === 'list' ? state.lists.find((l) => l.id === src.id) : undefined;
+  const openDraft = src.kind === 'draft' ? state.drafts.find((d) => d.id === src.id) : undefined;
+  const closeListDialog = () => {
+    setListDialog(null);
+    rootRef.current?.focus();
+  };
+
   return (
     <div
       className={classes.app}
@@ -167,6 +178,11 @@ export function App({ controller, transport, initialRect }: AppProps) {
         </aside>
         <main className={classes.main}>
           <Banners controller={controller} state={state} />
+          <ListHeader
+            state={state}
+            onRename={() => setListDialog('rename')}
+            onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
+          />
           <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage(controller.visible())} />
           {view === 'grid' ? (
             <VideoGrid controller={controller} state={state} entries={entries} focusedId={focusedId} onFocusRow={focusRow} initialRect={initialRect} />
@@ -216,6 +232,22 @@ export function App({ controller, transport, initialRect }: AppProps) {
       {transport && (
         <SelfTestModal opened={selfTest !== null} kind={selfTest ?? 'watch-later'} onClose={() => setSelfTest(null)} transport={transport} controller={controller} />
       )}
+      <RenameListModal
+        opened={listDialog === 'rename' && (openList !== undefined || openDraft !== undefined)}
+        current={openList?.title ?? openDraft?.name ?? ''}
+        onRename={(name) => (openList ? controller.renameList(openList.id, name) : openDraft ? controller.renameDraft(openDraft.id, name) : null)}
+        onClose={closeListDialog}
+      />
+      <DeleteListModal
+        opened={listDialog === 'delete' && openList !== undefined}
+        name={openList?.title ?? ''}
+        impact={openList ? controller.deleteImpact(openList.id) : { total: 0, notInWatchLater: 0 }}
+        onDelete={() => {
+          if (openList) controller.deleteList(openList.id);
+          closeListDialog();
+        }}
+        onClose={closeListDialog}
+      />
       <ConfirmModal
         opened={confirm !== null}
         title={`Remove ${fmt(confirmCount)} videos from Watch Later?`}

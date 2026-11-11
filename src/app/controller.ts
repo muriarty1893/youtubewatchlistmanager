@@ -455,7 +455,7 @@ export function createController(d: ControllerDeps): Controller {
       } else {
         const data = state.listData[op.playlistId!];
         if (data === undefined) return;
-        await backups.save(data.entries, `Before: ${op.label}`);
+        await backups.save(data.entries, op.label);
       }
       if (group !== undefined) backedUpGroups.add(group);
       set({ backups: await backups.list() });
@@ -748,7 +748,7 @@ export function createController(d: ControllerDeps): Controller {
     if (l === undefined) return;
     try {
       const data = state.listData[id] ?? (await exclusive(() => loadList(id, 'check')));
-      await backups.save(data.entries, `Before: Delete list ${l.title}`);
+      await backups.save(data.entries, `Delete list ${l.title}`);
       set({ backups: await backups.list() });
     } catch (e) {
       if (undoOf !== undefined) undoing.delete(undoOf);

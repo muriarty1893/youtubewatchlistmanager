@@ -20,6 +20,12 @@ export const tokens = {
   green: '#7ddc9a',
 } as const;
 
+/** Each list's color, by its place in the sidebar (cycling after eight). */
+export const LIST_COLORS = ['#a78bfa', '#38bdf8', '#f472b6', '#fbbf24', '#34d399', '#fb923c', '#94a3b8', '#f87171'] as const;
+
+/** The CSS color of the list at this sidebar index. */
+export const listColor = (index: number) => `var(--wlm-list-${index % LIST_COLORS.length})`;
+
 export const FONT_STACK = '"Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
 
 const teal: MantineColorsTuple = ['#e6fbf8', '#c4f3ec', '#98e9de', '#6cdecf', '#47d3c2', '#34ccba', tokens.teal, '#20a596', '#178479', '#0f645c'];
@@ -58,6 +64,7 @@ export const cssVariablesResolver: CSSVariablesResolver = () => ({
     ...Object.fromEntries(Object.entries(tokens).map(([k, v]) => [`--wlm-${k}`, v])),
     '--wlm-teal-soft': 'rgba(44, 197, 180, 0.14)',
     '--wlm-red-soft': 'rgba(242, 84, 91, 0.14)',
+    ...Object.fromEntries(LIST_COLORS.map((c, i) => [`--wlm-list-${i}`, c])),
   },
   light: {},
   dark: {},

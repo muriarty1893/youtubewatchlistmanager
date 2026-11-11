@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
 import { channelCounts, isFiltered, normalizeText, type DurationPreset, type ViewQuery } from '../view/query';
 import { fmt } from './format';
+import { ListsSection } from './ListsSection';
 import classes from './Sidebar.module.css';
 
 const LENGTHS: Array<[DurationPreset, string]> = [
@@ -19,7 +20,9 @@ const channelLabel = (c: string) => c || 'No channel';
 export function Sidebar({ controller, state }: { controller: Controller; state: AppState }) {
   const q = state.query;
   const set = (patch: Partial<ViewQuery>) => controller.setQuery(patch);
-  const entries = state.list?.entries;
+  const src = state.source;
+  // filters work on whatever is open
+  const entries = src.kind === 'list' ? state.listData[src.id]?.entries : src.kind === 'draft' ? undefined : state.list?.entries;
   const counts = useMemo(() => channelCounts(entries ?? []), [entries]);
   const [find, setFind] = useState('');
   const [showAll, setShowAll] = useState(false);
@@ -38,12 +41,15 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
     <div className={classes.sidebar}>
       <NavLink
         component="button"
-        active
+        active={src.kind === 'wl'}
         label="Watch Later"
         leftSection={<IconClock size={16} />}
         rightSection={<Text size="xs">{fmt(state.list?.totalCount ?? 0)}</Text>}
         style={{ borderRadius: 8 }}
+        onClick={() => void controller.openSource({ kind: 'wl' })}
       />
+
+      {state.listsEnabled && <ListsSection controller={controller} state={state} />}
 
       <div>
         <div className={classes.heading}>
@@ -99,15 +105,17 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
       </div>
 
       <div className={classes.group}>
-        <NumberInput
-          size="xs"
-          label="Only the oldest"
-          description="in YouTube order"
-          placeholder="All"
-          min={1}
-          value={q.oldestN ?? ''}
-          onChange={(v) => set({ oldestN: v === '' ? null : Math.max(1, Number(v)) })}
-        />
+        {src.kind === 'wl' && (
+          <NumberInput
+            size="xs"
+            label="Only the oldest"
+            description="in YouTube order"
+            placeholder="All"
+            min={1}
+            value={q.oldestN ?? ''}
+            onChange={(v) => set({ oldestN: v === '' ? null : Math.max(1, Number(v)) })}
+          />
+        )}
         <Switch size="sm" label="Only unavailable videos" checked={q.unavailableOnly} onChange={(e) => set({ unavailableOnly: e.currentTarget.checked })} />
       </div>
     </div>

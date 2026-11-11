@@ -98,7 +98,7 @@ test('removing from a list saves a backup first, and undo puts the videos back i
   c.removeFromList('PL1', [listEntry('PL1', 'b'), listEntry('PL1', 'c')]);
   await c.idle();
   let s = c.getState();
-  expect(s.backups[0]?.reason).toBe('Before: Remove 2 videos from Podcasts');
+  expect(s.backups[0]?.reason).toBe('Remove 2 videos from Podcasts');
   expect(s.backups[0]?.entries.map((e) => e.videoId)).toEqual(['a', 'b', 'c', 'd']);
   expect(order(yt, 'PL1')).toEqual(['a', 'd']);
   expect(c.visible().map((r) => r.videoId)).toEqual(['a', 'd']);
@@ -141,7 +141,7 @@ test('rename and its undo; delete and its undo (recreated from the backup)', asy
   expect(s.lists).toEqual([]);
   expect(s.source).toEqual({ kind: 'wl' });
   expect(yt.list('PL1')).toBeUndefined();
-  expect(s.backups[0]).toMatchObject({ reason: 'Before: Delete list Podcasts' });
+  expect(s.backups[0]).toMatchObject({ reason: 'Delete list Podcasts' });
   expect(s.backups[0]?.entries.map((e) => e.videoId)).toEqual(['w1', 'x9', 'x8']);
   const deleted = record(s, 'list-delete');
   expect(deleted).toMatchObject({ label: 'Delete list Podcasts', list: { playlistId: 'PL1', title: 'Podcasts' } });
