@@ -7,8 +7,8 @@ import { NS, messagePortAdapter } from '../bridge/protocol';
 import { isHostEvent } from '../host/messages';
 import { waitForHostPort } from '../host/receivePort';
 import { chromeKV, type KV } from '../store/kv';
-import { createWatchLaterApi } from '../youtube/api';
 import { serializeError } from '../youtube/errors';
+import { createPlaylistsApi } from '../youtube/playlists';
 import type { Transport } from '../youtube/transport';
 import { BootError, ManagerRoot } from './ManagerRoot';
 
@@ -51,8 +51,10 @@ export async function bootApp(win: Window, rootEl: HTMLElement, deps: BootDeps =
   }
   if (failed) return;
 
+  const playlists = createPlaylistsApi(transport);
   const controller = createController({
-    api: createWatchLaterApi(transport),
+    api: playlists.playlist('WL'),
+    playlists,
     kv: deps.kv ?? chromeKV(),
     now: deps.now ?? (() => Date.now()),
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),

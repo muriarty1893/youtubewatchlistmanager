@@ -9,12 +9,13 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 
 - **Header:** search, how full Watch Later is ("4,612 of 5,000 · 388 free"), sync status with
   Refresh, and **Activity**.
-- **Sidebar:** Watch Later with its count, then the filters: channels (with counts and a search),
-  length, "only the oldest N", and "only unavailable videos".
+- **Sidebar:** Watch Later with its count, **My lists**, then the filters: channels (with counts and
+  a search), length, "only the oldest N" (Watch Later only), and "only unavailable videos".
 - **Main area:** the count and the active filters (click × on one to drop it), sort, **Grid** or
   **List**, and **Triage**. Below it, your videos as cards or rows.
-- **Selection bar:** appears at the bottom when anything is selected: select all matching, move to
-  top or bottom, remove.
+- **Selection bar:** appears at the bottom when anything is selected: select all matching,
+  **Add to list**, move to top or bottom, remove. In a list: remove from the list, remove from
+  Watch Later, add to another list, move to top or bottom.
 - **Messages** appear bottom right, with **Undo** when they report a change.
 
 ## What it does
@@ -38,6 +39,37 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 - **Activity panel.** Progress of every change, errors with Retry/Discard, undo history,
   backups (export as JSON), and the connection test.
 
+## Your lists
+
+Your own lists, like "Podcasts" or "Watch tonight", kept as **private YouTube playlists** in your
+account. So they're on every computer with the manager, and in the YouTube app on your phone
+(under your playlists, visible only to you).
+
+- **Only playlists made here are lists.** The manager marks each one with a note in its
+  description: "Made with Watch Later Manager — keep this line to keep the list in the manager."
+  Your other playlists never show up and are never touched. If you delete that line on YouTube,
+  the playlist leaves the manager (the playlist itself stays).
+- **Make a list:** select videos, then **Add to list ▾ → New list…**. YouTube creates playlists
+  together with their first videos, so **+ New list** in the sidebar keeps the name here
+  ("Empty") until you add videos to it. A new list shows "Creating…" until YouTube confirms it.
+- **Add videos:** **Add to list ▾** (or `L`) for the selection, tick one or more lists. You can
+  also drag cards onto a list in the sidebar. A video already in a list is never added twice.
+- **Move out of Watch Later:** turn on **Also remove from Watch Later** in the menu. The videos
+  are added to the lists first; they're removed from Watch Later only once YouTube has confirmed
+  the adds. If an add fails, nothing is removed. One Undo reverses the whole move.
+- **Open a list** from the sidebar: its videos in the playlist's order ("List order"), with a
+  "Not in Watch Later" chip and **Add back** for the ones that left Watch Later. Drag rows by
+  their handle (List view) or use **Move to top / bottom** to reorder the playlist on YouTube.
+  Pasting or dropping links with a list open adds them to Watch Later and to that list.
+- **Rename or delete** from the ⋯ menu next to the list's name. Deleting deletes the playlist on
+  YouTube; it asks first and saves a backup, and Undo in Activity creates it again (as a new
+  playlist with the same name and videos).
+- Every list change goes through the same confirmed queue as Watch Later, shows "Adding…",
+  "Removing…", "Renaming…" or "Deleting…" until YouTube confirms it, and can be undone from
+  Activity. Lists hold up to 5,000 videos, like Watch Later.
+- Lists made on another computer appear on the next refresh. **Refresh lists** in the ⋯ menu
+  next to "My lists" looks through all your playlists again.
+
 ### Keyboard
 
 | Key | Action |
@@ -46,12 +78,14 @@ Click the toolbar icon: your Watch Later opens with the manager on top.
 | `x` | select / unselect the focused row |
 | `Shift+j` / `Shift+k` | extend the selection from the focused row |
 | `Ctrl+A` | select all matching |
-| `Delete` | remove selected |
+| `Delete` | remove selected (from the open list, in a list) |
+| `L` | add selected to a list |
 | `Esc` | clear selection |
 | `/` | search |
 | `Ctrl+Z` | undo |
 
-Triage: `D` / `Backspace` remove · `K` / `Space` keep · `←` back · `O` open · `Esc` exit.
+Triage: `D` / `Backspace` remove (from the list, when started from a list) · `K` / `Space` keep ·
+`1`–`9` add to your lists 1–9 (sidebar order) · `L` add to a list… · `←` back · `O` open · `Esc` exit.
 
 ### How changes are confirmed
 
@@ -134,7 +168,9 @@ The report contains part of your list and stays on your computer.
 - Published dates are relative ("3 years ago"), so sorting by them is approximate.
 - Undoing a removal re-adds videos as **new** entries on YouTube.
 - Watch Later is capped at 5,000 videos by YouTube.
-- Custom order exists only in the extension; YouTube's order is never changed.
+- Custom order exists only in the extension; Watch Later's order on YouTube is never changed.
+  (A list's order is the playlist's order, and reordering a list changes it on YouTube.)
+- A list shows marks on cards and in triage only after it has been opened once on this computer.
 - The manager needs a youtube.com tab (it opens one for you).
 - Changes made elsewhere (e.g. on your phone) aren't pushed live; the manager refreshes
   on open, on focus, and on demand.

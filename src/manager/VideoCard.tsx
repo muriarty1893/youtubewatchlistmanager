@@ -56,8 +56,8 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
       <div className={classes.meta} title={meta} data-meta>
         {meta}
       </div>
-      <ListMarks marks={marks} />
       <div className={classes.chips}>
+        <ListMarks marks={marks} />
         {!e.available && (
           <>
             <Badge size="xs" variant="light" color="yellow">

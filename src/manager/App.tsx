@@ -262,7 +262,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
           ) : undefined
         }
       />
-      {dropping && <DropOverlay />}
+      {dropping && <DropOverlay listName={openList?.title} />}
       {triage !== null && (
         <TriageView
           controller={controller}
