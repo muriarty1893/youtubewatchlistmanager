@@ -42,9 +42,23 @@ export interface Settings {
   moveByDefault: boolean;
   /** Grid or List, as last chosen */
   view: 'grid' | 'list';
+  /** marking a video watched moves it to the archive list, out of Watch Later and the other lists */
+  archiveWatched: boolean;
+  /** the archive list; null: a list named "Watched" (made when first needed) */
+  archiveListId: string | null;
 }
 
-export const DEFAULT_SETTINGS: Settings = { syncLists: true, dragMoves: true, moveByDefault: false, view: 'grid' };
+/** The archive list's name when the user hasn't picked one. */
+export const ARCHIVE_NAME = 'Watched';
+
+export const DEFAULT_SETTINGS: Settings = {
+  syncLists: true,
+  dragMoves: true,
+  moveByDefault: false,
+  view: 'grid',
+  archiveWatched: true,
+  archiveListId: null,
+};
 
 export interface SyncState {
   phase: 'idle' | 'loading' | 'error';
@@ -134,7 +148,7 @@ export interface Controller {
   addToLists(
     videoIds: string[],
     targets: ListTarget[],
-    opts?: { removeFromWatchLater?: boolean; group?: string },
+    opts?: { removeFromWatchLater?: boolean; removeFromLists?: boolean; group?: string },
   ): Promise<{ queued: number } | { error: string }>;
   /** Removes entries from a list (a backup of the list is saved first). */
   removeFromList(listId: string, entryIds: string[], opts?: { group?: string }): Operation | null;
@@ -621,6 +635,7 @@ export function createController(d: ControllerDeps): Controller {
       set({ backups: await backups.list() });
     },
     exclusive,
+    isImported: (id) => state.imported.includes(id),
     now: d.now,
     sleep: d.sleep,
     newId: d.newId,
@@ -1330,10 +1345,68 @@ export function createController(d: ControllerDeps): Controller {
     return state.history.find((r) => !r.undone && r.at >= sessionStart && !undoing.has(r.opId)) ?? null;
   }
 
+  function removeFromListNow(listId: string, entryIds: string[], opts: { group?: string; dependsOn?: string[] } = {}): Operation | null {
+    const data = state.listData[listId];
+    const l = known.find((x) => x.id === listId);
+    if (data === undefined || l === undefined) return null;
+    const waiting = new Set<string>();
+    for (const op of queue.operations()) {
+      if (op.kind === 'remove' && op.playlistId === listId && isActive(op)) for (const i of op.items) if (i.entryId) waiting.add(i.entryId);
+    }
+    const byId = new Map(data.entries.map((e) => [e.entryId, e]));
+    const items: OpItem[] = [...new Set(entryIds)]
+      .filter((id) => byId.has(id) && !waiting.has(id))
+      .map((id) => ({ videoId: byId.get(id)!.videoId, entryId: id, title: byId.get(id)!.title, state: 'queued' }));
+    if (items.length === 0) return null;
+    const taken = new Set(items.map((i) => i.entryId));
+    set({ selection: { ids: new Set([...state.selection.ids].filter((id) => !taken.has(id))), anchor: state.selection.anchor } });
+    const op = queue.enqueueList({
+      kind: 'remove',
+      label: `Remove ${plural(items.length, 'video')} from ${l.title}`,
+      playlistId: listId,
+      items,
+      ...(opts.dependsOn !== undefined && opts.dependsOn.length > 0 ? { dependsOn: opts.dependsOn } : {}),
+    });
+    orderBeforeOf.set(op.id, data.entries.map((e) => e.entryId));
+    if (state.listOrders[listId] !== undefined) localOrderOf.set(op.id, state.listOrders[listId]!);
+    if (opts.group !== undefined) {
+      groupOf.set(op.id, opts.group);
+      backupGroupOf.set(op.id, opts.group);
+    }
+    return op;
+  }
+
+  /** Where watched videos go: the chosen list, a list named Watched, or a new one. */
+  async function archiveTarget(): Promise<ListTarget | null> {
+    const chosen = state.settings.archiveListId;
+    if (chosen !== null && known.some((l) => l.id === chosen)) return { listId: chosen };
+    const key = ARCHIVE_NAME.toLocaleLowerCase('tr');
+    const named = () => known.find((l) => l.title.toLocaleLowerCase('tr') === key);
+    const draft = () => state.drafts.find((x) => x.name.toLocaleLowerCase('tr') === key);
+    // the Watched list is being made: wait for YouTube to finish it
+    if (named() === undefined && draft()?.creatingOpId !== undefined) await queue.idle();
+    const list = named();
+    if (list !== undefined) return { listId: list.id };
+    const d0 = draft();
+    if (d0 !== undefined) return d0.creatingOpId === undefined ? { draftId: d0.id } : null;
+    return { newName: ARCHIVE_NAME };
+  }
+
+  /** Watched videos move to the archive list, out of Watch Later and every other list. */
+  async function archive(videoIds: string[]): Promise<void> {
+    const target = await archiveTarget();
+    if (target === null) {
+      set({ notice: `Couldn't archive: the ${ARCHIVE_NAME} list isn't made yet (see Activity)` });
+      return;
+    }
+    const r = await addToLists(videoIds, [target], { removeFromWatchLater: true, removeFromLists: true });
+    if ('error' in r) set({ notice: `Couldn't archive: ${r.error}` });
+  }
+
   async function addToLists(
     videoIds: string[],
     targets: ListTarget[],
-    opts: { removeFromWatchLater?: boolean; group?: string } = {},
+    opts: { removeFromWatchLater?: boolean; removeFromLists?: boolean; group?: string } = {},
   ): Promise<{ queued: number } | { error: string }> {
     const ids = [...new Set(videoIds)];
     if (playlists === undefined || ids.length === 0) return { queued: 0 };
@@ -1382,6 +1455,17 @@ export function createController(d: ControllerDeps): Controller {
         if (opts.group !== undefined) groupOf.set(op.id, opts.group);
         adds.push(op.id);
         queued += p.add.length;
+      }
+    }
+    if (opts.removeFromLists === true) {
+      // out of every other list too, once the adds are done (lists not loaded are left alone)
+      const targetIds = new Set(plans.flatMap((p) => (p.kind === 'list' ? [p.id] : [])));
+      const wanted = new Set(ids);
+      for (const l of known) {
+        const data = state.listData[l.id];
+        if (targetIds.has(l.id) || data === undefined) continue;
+        const entryIds = data.entries.filter((e) => wanted.has(e.videoId)).map((e) => e.entryId);
+        if (entryIds.length > 0) removeFromListNow(l.id, entryIds, { dependsOn: adds });
       }
     }
     if (opts.removeFromWatchLater === true && state.list !== null) {
@@ -1516,30 +1600,7 @@ export function createController(d: ControllerDeps): Controller {
 
     addToLists,
 
-    removeFromList(listId, entryIds, opts = {}) {
-      const data = state.listData[listId];
-      const l = known.find((x) => x.id === listId);
-      if (data === undefined || l === undefined) return null;
-      const waiting = new Set<string>();
-      for (const op of queue.operations()) {
-        if (op.kind === 'remove' && op.playlistId === listId && isActive(op)) for (const i of op.items) if (i.entryId) waiting.add(i.entryId);
-      }
-      const byId = new Map(data.entries.map((e) => [e.entryId, e]));
-      const items: OpItem[] = [...new Set(entryIds)]
-        .filter((id) => byId.has(id) && !waiting.has(id))
-        .map((id) => ({ videoId: byId.get(id)!.videoId, entryId: id, title: byId.get(id)!.title, state: 'queued' }));
-      if (items.length === 0) return null;
-      const taken = new Set(items.map((i) => i.entryId));
-      set({ selection: { ids: new Set([...state.selection.ids].filter((id) => !taken.has(id))), anchor: state.selection.anchor } });
-      const op = queue.enqueueList({ kind: 'remove', label: `Remove ${plural(items.length, 'video')} from ${l.title}`, playlistId: listId, items });
-      orderBeforeOf.set(op.id, data.entries.map((e) => e.entryId));
-      if (state.listOrders[listId] !== undefined) localOrderOf.set(op.id, state.listOrders[listId]!);
-      if (opts.group !== undefined) {
-        groupOf.set(op.id, opts.group);
-        backupGroupOf.set(op.id, opts.group);
-      }
-      return op;
-    },
+    removeFromList: (listId, entryIds, opts = {}) => removeFromListNow(listId, entryIds, opts),
 
     renameList(id, name) {
       const l = state.lists.find((x) => x.id === id);
@@ -1799,6 +1860,7 @@ export function createController(d: ControllerDeps): Controller {
       }
       set({ watched: next });
       later(() => d.kv.set(KEYS.watched, [...next]));
+      if (mark && state.settings.archiveWatched && playlists !== undefined) later(() => archive(ids));
     },
 
     undoTarget,

@@ -144,3 +144,68 @@ test('watched marks are kept across restarts and toggle together', async () => {
   await again.c.start();
   expect([...again.c.getState().watched]).toEqual(['w2']);
 });
+
+const ids = (yt: FakeYouTube, id: string) => yt.list(id)!.entries().map((e) => e.videoId);
+
+test('marking watched archives: a Watched list is made, and the videos leave Watch Later and the other lists', async () => {
+  const yt = new FakeYouTube(['w1', 'w2', 'w3']);
+  yt.seedList('PL1', 'Podcasts', ['w1', 'x9'], { marker: true });
+  yt.seedList('PL2', 'Music', ['w1', 'm1']);
+  const { c } = setupLists({ yt });
+  await c.start();
+  await c.importLists(['PL2']);
+  await c.openSource({ kind: 'list', id: 'PL2' });
+  await c.idle();
+  c.markWatched(['w1', 'x9']);
+  await c.idle();
+  const watched = c.getState().lists.find((l) => l.title === 'Watched')!;
+  expect(watched).toBeTruthy();
+  expect(ids(yt, watched.id).sort()).toEqual(['w1', 'x9']);
+  expect(ids(yt, 'WL')).toEqual(['w2', 'w3']);
+  expect(ids(yt, 'PL1')).toEqual([]);
+  // imported lists are written to as well
+  expect(ids(yt, 'PL2')).toEqual(['m1']);
+
+  // the next one goes to the same list
+  c.markWatched(['w2']);
+  await c.idle();
+  expect(c.getState().lists.filter((l) => l.title === 'Watched')).toHaveLength(1);
+  expect(ids(yt, watched.id).sort()).toEqual(['w1', 'w2', 'x9']);
+  // unmarking only removes the mark
+  c.markWatched(['w2'], false);
+  await c.idle();
+  expect(ids(yt, watched.id)).toContain('w2');
+});
+
+test('the archive list can be another list, and archiving can be off', async () => {
+  const yt = new FakeYouTube(['w1', 'w2']);
+  yt.seedList('PL1', 'Done', [], { marker: true });
+  const { c } = setupLists({ yt });
+  await c.start();
+  c.setSettings({ archiveListId: 'PL1' });
+  c.markWatched(['w1']);
+  await c.idle();
+  expect(ids(yt, 'PL1')).toEqual(['w1']);
+  expect(ids(yt, 'WL')).toEqual(['w2']);
+  c.setSettings({ archiveWatched: false });
+  c.markWatched(['w2']);
+  await c.idle();
+  expect(ids(yt, 'WL')).toEqual(['w2']);
+  expect(c.getState().watched.has('w2')).toBe(true);
+});
+
+test('a failed archive add leaves the video in its lists', async () => {
+  const yt = new FakeYouTube(['w1']);
+  const done = yt.seedList('PL1', 'Done', [], { marker: true });
+  yt.seedList('PL2', 'Podcasts', ['w1'], { marker: true });
+  const { c } = setupLists({ yt });
+  await c.start();
+  c.setSettings({ archiveListId: 'PL1' });
+  done.addVideos = async () => {
+    throw new Error('boom');
+  };
+  c.markWatched(['w1']);
+  await c.idle();
+  expect(ids(yt, 'PL2')).toEqual(['w1']);
+  expect(ids(yt, 'WL')).toEqual(['w1']);
+});

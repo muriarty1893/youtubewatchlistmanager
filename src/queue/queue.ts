@@ -36,6 +36,8 @@ export interface QueueDeps {
   pollIntervalMs?: number;
   /** Runs each batch exclusively with full list loads (provided by the controller). */
   exclusive?: <T>(fn: () => Promise<T>) => Promise<T>;
+  /** playlists the user imported as lists: written to without the marker */
+  isImported?: (playlistId: string) => boolean;
 }
 
 export interface Queue {
@@ -377,6 +379,7 @@ export function createQueue(d: QueueDeps): Queue {
 
   /** Only playlists with the marker are written to (create-list writes the marker itself). */
   async function assertList(playlistId: string): Promise<void> {
+    if (d.isImported?.(playlistId) === true) return;
     const meta = await lists().playlist(playlistId).readMeta();
     if (!meta.description.includes(LIST_MARKER)) throw new WlmError('Rejected', NOT_A_LIST, { notList: true });
   }

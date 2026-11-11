@@ -1,7 +1,7 @@
 // Settings (the header's gear): how lists sync and move, and the layout.
-import { Button, Modal, SegmentedControl, Stack, Switch, Text } from '@mantine/core';
+import { Button, Modal, SegmentedControl, Select, Stack, Switch, Text } from '@mantine/core';
 import { IconKeyboard } from '@tabler/icons-react';
-import type { AppState, Controller } from '../app/controller';
+import { ARCHIVE_NAME, type AppState, type Controller } from '../app/controller';
 
 export interface SettingsModalProps {
   opened: boolean;
@@ -36,6 +36,26 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
               checked={s.moveByDefault}
               onChange={(e) => controller.setSettings({ moveByDefault: e.currentTarget.checked })}
             />
+            <Switch
+              label="Archive videos I mark as watched"
+              description="They move to the archive list and leave Watch Later and your other lists, once YouTube has them in the archive. Off: they only get the Watched mark."
+              checked={s.archiveWatched}
+              onChange={(e) => controller.setSettings({ archiveWatched: e.currentTarget.checked })}
+            />
+            {s.archiveWatched && (
+              <Select
+                label="Archive list"
+                aria-label="Archive list"
+                comboboxProps={{ withinPortal: true }}
+                value={s.archiveListId !== null && state.lists.some((l) => l.id === s.archiveListId) ? s.archiveListId : ''}
+                onChange={(v) => controller.setSettings({ archiveListId: v ? v : null })}
+                allowDeselect={false}
+                data={[
+                  { value: '', label: `${ARCHIVE_NAME} (made when first needed)` },
+                  ...state.lists.filter((l) => l.title.toLocaleLowerCase('tr') !== ARCHIVE_NAME.toLocaleLowerCase('tr')).map((l) => ({ value: l.id, label: l.title })),
+                ]}
+              />
+            )}
           </>
         )}
         <Stack gap={6}>

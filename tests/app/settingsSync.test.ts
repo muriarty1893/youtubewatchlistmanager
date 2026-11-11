@@ -18,7 +18,7 @@ test('settings start at their defaults, change, and survive a restart', async ()
   const { c } = setupLists({ kv });
   await c.start();
   expect(c.getState().settings).toEqual(DEFAULT_SETTINGS);
-  expect(DEFAULT_SETTINGS).toEqual({ syncLists: true, dragMoves: true, moveByDefault: false, view: 'grid' });
+  expect(DEFAULT_SETTINGS).toEqual({ syncLists: true, dragMoves: true, moveByDefault: false, view: 'grid', archiveWatched: true, archiveListId: null });
   c.setSettings({ moveByDefault: true, view: 'list' });
   expect(c.getState().settings).toMatchObject({ moveByDefault: true, view: 'list', syncLists: true });
   await c.idle();
