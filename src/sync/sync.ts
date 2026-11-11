@@ -1,6 +1,6 @@
-// Keeps a local copy of the whole list. Full loads use the "show unavailable" view so
-// private/deleted entries are included; a cheap first-page check avoids needless reloads
-// (new videos always land at the top, removals change the count).
+// Keeps a local copy of a whole playlist (Watch Later, or one of the user's lists). Full loads
+// use the "show unavailable" view so private/deleted entries are included; a cheap first-page
+// check avoids needless reloads (additions and removals change the count).
 
 import type { CachedList } from '../app/types';
 import { KEYS, type KV } from '../store/kv';
@@ -21,8 +21,11 @@ export function createSync(d: {
   kv: KV;
   now: () => number;
   sleep?: (ms: number) => Promise<void>;
+  /** where the copy is kept (default: Watch Later's) */
+  cacheKey?: string;
 }): Sync {
-  const loadCached = async () => (await d.kv.get<CachedList>(KEYS.cache)) ?? null;
+  const cacheKey = d.cacheKey ?? KEYS.cache;
+  const loadCached = async () => (await d.kv.get<CachedList>(cacheKey)) ?? null;
 
   return {
     loadCached,
@@ -37,7 +40,7 @@ export function createSync(d: {
         syncedAt: d.now(),
         showUnavailableParams: r.showUnavailableParams,
       };
-      await d.kv.set(KEYS.cache, list);
+      await d.kv.set(cacheKey, list);
       if (prev === null) return { list, added: [], removedElsewhere: [] };
       const before = new Set(prev.entries.map((e) => e.entryId));
       const after = new Set(list.entries.map((e) => e.entryId));

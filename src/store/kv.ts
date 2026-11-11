@@ -16,7 +16,16 @@ export const KEYS = {
   queue: 'wlm.queue',
   /** the last finished operations, rewritten only when that list changes */
   queueFinished: 'wlm.queueFinished',
+  /** the user's lists (playlists made here), in the order they were created */
+  lists: 'wlm.lists',
+  /** every playlist read once: Record<id, 'list' | 'other'> */
+  playlistsSeen: 'wlm.playlistsSeen',
+  /** lists named here but not created on YouTube yet (no videos) */
+  listDrafts: 'wlm.listDrafts',
 } as const;
+
+/** Where a list's own copy of its videos is kept. */
+export const listKey = (playlistId: string) => `wlm.list.${playlistId}`;
 
 /** In-memory store for tests; values are copied in and out like real storage. */
 export function memoryKV(): KV {

@@ -45,6 +45,15 @@ export interface Operation {
   createdPlaylistId?: string;
 }
 
+/** One of the user's lists: a playlist made here, recognized by its marker. */
+export interface KnownList {
+  id: string;
+  title: string;
+  privacy: string | null;
+  /** from the playlist's page, so the sidebar shows counts before a list is opened */
+  count: number | null;
+}
+
 export interface CachedList {
   entries: Entry[];
   totalCount: number;
