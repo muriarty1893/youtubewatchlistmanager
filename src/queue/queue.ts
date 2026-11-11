@@ -1,18 +1,29 @@
 // The only path for writes to YouTube. Operations run one at a time, in batches; a batch
 // counts as done only when YouTube says OK and the first-page count moved by exactly the
 // expected amount. Anything else is settled by reloading the list and checking per item.
+// Every operation names its playlist (Watch Later when it names none). The list operations
+// (create, rename, delete, reorder) run in one step, confirmed by reading YouTube back.
 
-import type { OpItem, Operation } from '../app/types';
+import type { ListMove, OpItem, OpKind, Operation } from '../app/types';
 import { KEYS, type KV } from '../store/kv';
 import type { WatchLaterApi } from '../youtube/api';
-import { WlmError, serializeError } from '../youtube/errors';
+import { WlmError, serializeError, type SerializedWlmError } from '../youtube/errors';
+import { LIST_MARKER, MARKER_TEXT, isNotFound, type PlaylistsApi } from '../youtube/playlists';
 import type { EditOutcome, Entry } from '../youtube/types';
 
+/** An operation on a playlist that YouTube no longer has. */
+export const LIST_GONE = 'This list no longer exists on YouTube';
+/** YouTube shows changes after a moment: list confirmations read again after these pauses (about 30 s). */
+export const SETTLE_MS = [1000, 2000, 4000, 8000, 15000];
+
 export interface QueueDeps {
+  /** Watch Later */
   api: WatchLaterApi;
+  /** the user's playlists; without it, only Watch Later operations can run */
+  playlists?: PlaylistsApi;
   kv: KV;
-  /** Full reload of the list; the caller also updates its own state from it. */
-  reconcileList: () => Promise<Entry[]>;
+  /** Full reload of a playlist ('WL': Watch Later); the caller also updates its own state from it. */
+  reconcileList: (playlistId: string) => Promise<Entry[]>;
   /** Called once before a remove operation's first batch (backups). */
   beforeRemove?: (op: Operation) => Promise<void>;
   now: () => number;
@@ -32,6 +43,8 @@ export interface Queue {
     undoOf?: string,
   ): Operation;
   enqueueAdd(items: Array<{ videoId: string; title: string }>, label: string, undoOf?: string): Operation;
+  /** Any operation on any playlist, list operations included. */
+  enqueueList(r: ListOpRequest): Operation;
   /** Newest first: unfinished operations plus the last finished ones. Immutable snapshots. */
   operations(): Operation[];
   subscribe(fn: () => void): () => void;
@@ -43,13 +56,49 @@ export interface Queue {
   idle(): Promise<void>;
 }
 
+export interface ListOpRequest {
+  kind: OpKind;
+  label: string;
+  playlistId?: string;
+  title?: string;
+  moves?: ListMove[];
+  dependsOn?: string[];
+  items?: OpItem[];
+  undoOf?: string;
+}
+
 const KEEP_FINISHED = 20;
+const isDoneState = (s: OpItem['state']) => s === 'confirmed' || s === 'already';
 const RATE_LIMIT_WAITS = [5000, 15000, 45000];
 const POLL_ATTEMPTS = 3;
 
 type BatchResult = 'ok' | 'stop';
 
 const isTerminal = (op: Operation) => op.status === 'done' || op.status === 'partial' || op.status === 'failed';
+/** create, rename, delete and reorder: one step each, not batches of items */
+const isListStep = (op: Operation) => op.kind !== 'add' && op.kind !== 'remove';
+const playlistOf = (op: Operation) => op.playlistId ?? 'WL';
+const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** Errors as an operation keeps them: a playlist that isn't there any more is said plainly. */
+function errorOf(e: unknown): SerializedWlmError {
+  return isNotFound(e) ? { name: 'Rejected', message: LIST_GONE, details: { notFound: true } } : serializeError(e);
+}
+
+const unconfirmed = (what: string): SerializedWlmError => ({
+  name: 'RequestFailed',
+  message: `YouTube didn't show ${what} in time. Retry to check again.`,
+  details: { unconfirmed: true },
+});
+
+/** The order after moving one entry right before or right after another. */
+function applyMove(order: string[], m: ListMove): string[] {
+  const rest = order.filter((id) => id !== m.entryId);
+  const target = m.before ?? m.after!;
+  const at = rest.indexOf(target);
+  rest.splice(m.before !== undefined ? at : at + 1, 0, m.entryId);
+  return rest;
+}
 
 export function createQueue(d: QueueDeps): Queue {
   const writeDelayMs = d.writeDelayMs ?? 1000;
@@ -131,17 +180,26 @@ export function createQueue(d: QueueDeps): Queue {
     lastWriteAt = d.now();
   }
 
-  async function readCount(): Promise<number> {
-    const page = await d.api.loadPage({ continuation: null, startPosition: 0 });
+  function apiFor(playlistId: string): WatchLaterApi {
+    return playlistId === 'WL' ? d.api : lists().playlist(playlistId);
+  }
+
+  function lists(): PlaylistsApi {
+    if (d.playlists === undefined) throw new WlmError('Unknown', 'Lists are not available here.');
+    return d.playlists;
+  }
+
+  async function readCount(op: Operation): Promise<number> {
+    const page = await apiFor(playlistOf(op)).loadPage({ continuation: null, startPosition: 0 });
     if (page.totalCount === null) throw new WlmError('YouTubeFormatChanged', 'First page has no count.');
     return page.totalCount;
   }
 
-  async function countReaches(expected: number): Promise<boolean> {
+  async function countReaches(op: Operation, expected: number): Promise<boolean> {
     for (let i = 0; i < POLL_ATTEMPTS; i++) {
       if (i > 0) await d.sleep(pollIntervalMs);
       try {
-        if ((await readCount()) === expected) return true;
+        if ((await readCount(op)) === expected) return true;
       } catch {
         // treated like a mismatch: settled by reconciliation
       }
@@ -175,9 +233,9 @@ export function createQueue(d: QueueDeps): Queue {
   async function reconcile(op: Operation, batch: OpItem[]): Promise<BatchResult> {
     let entries: Entry[];
     try {
-      entries = await d.reconcileList();
+      entries = await d.reconcileList(playlistOf(op));
     } catch (e) {
-      op.error = serializeError(e);
+      op.error = errorOf(e);
       return 'stop';
     }
     settle(op, batch, entries);
@@ -185,13 +243,19 @@ export function createQueue(d: QueueDeps): Queue {
     return batch.some((i) => i.state === 'failed') ? 'stop' : 'ok';
   }
 
-  async function send(op: Operation, batch: OpItem[]): Promise<EditOutcome> {
+  function send(op: Operation, batch: OpItem[]): Promise<EditOutcome> {
+    const api = apiFor(playlistOf(op));
+    return write(() =>
+      op.kind === 'remove' ? api.removeEntries(batch.map((i) => i.entryId!)) : api.addVideos(batch.map((i) => i.videoId)),
+    );
+  }
+
+  /** One paced write; a rate limit is waited out a few times before it counts as an error. */
+  async function write<T>(fn: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
       await pace();
       try {
-        return op.kind === 'remove'
-          ? await d.api.removeEntries(batch.map((i) => i.entryId!))
-          : await d.api.addVideos(batch.map((i) => i.videoId));
+        return await fn();
       } catch (e) {
         if (e instanceof WlmError && e.name === 'RateLimited' && attempt < RATE_LIMIT_WAITS.length) {
           await d.sleep(RATE_LIMIT_WAITS[attempt]!);
@@ -205,9 +269,9 @@ export function createQueue(d: QueueDeps): Queue {
   async function runBatch(op: Operation, batch: OpItem[], mayResendRejected: boolean): Promise<BatchResult> {
     let before: number;
     try {
-      before = await readCount();
+      before = await readCount(op);
     } catch (e) {
-      op.error = serializeError(e);
+      op.error = errorOf(e);
       return 'stop';
     }
     for (const item of batch) item.state = 'sending';
@@ -227,7 +291,7 @@ export function createQueue(d: QueueDeps): Queue {
       for (const item of batch) item.entryId = out.addedSetVideoIds[item.videoId] ?? null;
       expected = before + batch.filter((i) => i.entryId !== null).length;
     }
-    if (!(await countReaches(expected))) return reconcile(op, batch);
+    if (!(await countReaches(op, expected))) return reconcile(op, batch);
     for (const item of batch) {
       item.state = op.kind === 'add' && item.entryId === null ? 'already' : 'confirmed';
     }
@@ -236,11 +300,20 @@ export function createQueue(d: QueueDeps): Queue {
   }
 
   async function handleSendError(op: Operation, batch: OpItem[], e: unknown, mayResendRejected: boolean): Promise<BatchResult> {
+    if (isNotFound(e)) {
+      // the playlist is gone: nothing was applied
+      for (const item of batch) {
+        item.state = 'failed';
+        item.error = LIST_GONE;
+      }
+      op.error = errorOf(e);
+      return 'stop';
+    }
     const name = e instanceof WlmError ? e.name : 'Unknown';
     if (name === 'NotLoggedIn' || name === 'RateLimited') {
       // Refused before anything was applied.
       for (const item of batch) item.state = 'queued';
-      op.error = serializeError(e);
+      op.error = errorOf(e);
       return 'stop';
     }
     if (name === 'Rejected' && op.kind === 'remove') {
@@ -252,7 +325,7 @@ export function createQueue(d: QueueDeps): Queue {
       if (stillThere.length === 0) return 'ok';
       if (!mayResendRejected) {
         for (const item of stillThere) item.error = 'Rejected by YouTube';
-        op.error = serializeError(e);
+        op.error = errorOf(e);
         return 'stop';
       }
       for (const item of stillThere) {
@@ -264,25 +337,167 @@ export function createQueue(d: QueueDeps): Queue {
     // Anything else might have been applied: settle by what is actually there.
     const result = await reconcile(op, batch);
     if (name === 'RequestFailed') {
-      if (result === 'stop' && op.error === null) op.error = serializeError(e);
+      if (result === 'stop' && op.error === null) op.error = errorOf(e);
       return result;
     }
     // A changed response format, a lost connection to the page or an unknown error:
     // even if this batch applied, stop everything and show why.
-    op.error ??= serializeError(e);
+    op.error ??= errorOf(e);
     return 'stop';
+  }
+
+  /** The label of a dependency that isn't done, or null when all are. */
+  function unmetDependency(op: Operation): string | null {
+    for (const id of op.dependsOn ?? []) {
+      const dep = find(id);
+      if (dep === undefined) return 'An earlier change';
+      if (dep.status !== 'done') return dep.label;
+    }
+    return null;
+  }
+
+  /** Reads until `done` holds, pausing between reads as YouTube settles; null if it never does. */
+  async function readUntil<T>(read: () => Promise<T>, done: (v: T) => boolean, notFoundMeansNotYet = false): Promise<T | null> {
+    for (let i = 0; ; i++) {
+      try {
+        const v = await read();
+        if (done(v)) return v;
+      } catch (e) {
+        if (!(notFoundMeansNotYet && isNotFound(e))) throw e;
+      }
+      if (i >= SETTLE_MS.length) return null;
+      await d.sleep(SETTLE_MS[i]!);
+    }
+  }
+
+  /** Create with the first videos, wait until YouTube shows it, mark it, then confirm name, marker and videos. */
+  async function runCreate(op: Operation): Promise<void> {
+    const api = lists();
+    if (op.createdPlaylistId === undefined) {
+      for (const item of op.items) item.state = 'sending';
+      changed();
+      try {
+        op.createdPlaylistId = await write(() => api.create(op.title!, op.items.map((i) => i.videoId)));
+      } catch (e) {
+        for (const item of op.items) item.state = 'queued';
+        throw e;
+      }
+      changed();
+    }
+    const id = op.createdPlaylistId;
+    const pl = api.playlist(id);
+    const first = await readUntil(() => pl.readMeta(), () => true, true);
+    if (first === null) {
+      op.error = unconfirmed('the new list');
+      return;
+    }
+    if (!first.description.includes(LIST_MARKER)) await write(() => pl.describe(MARKER_TEXT));
+    const meta = await readUntil(() => pl.readMeta(), (m) => m.title === op.title && m.description.includes(LIST_MARKER));
+    if (meta === null) {
+      op.error = unconfirmed("the new list's name and note");
+      return;
+    }
+    settle(op, op.items, await d.reconcileList(id));
+    changed();
+  }
+
+  async function runRename(op: Operation): Promise<void> {
+    const pl = lists().playlist(playlistOf(op));
+    await write(() => pl.rename(op.title!));
+    if ((await readUntil(() => pl.readMeta(), (m) => m.title === op.title)) === null) op.error = unconfirmed('the new name');
+  }
+
+  /** True when YouTube says the playlist isn't there; other errors say nothing and are thrown. */
+  async function isGone(playlistId: string): Promise<boolean> {
+    try {
+      await lists().playlist(playlistId).readMeta();
+      return false;
+    } catch (e) {
+      if (isNotFound(e)) return true;
+      throw e;
+    }
+  }
+
+  async function runDelete(op: Operation): Promise<void> {
+    const id = playlistOf(op);
+    // already gone (deleted elsewhere, or by an earlier try): nothing to send
+    if (await isGone(id)) return;
+    try {
+      await write(() => lists().delete(id));
+    } catch (e) {
+      if (isNotFound(e)) return;
+      throw e;
+    }
+    for (let i = 0; ; i++) {
+      if (await isGone(id)) return;
+      if (i >= SETTLE_MS.length) {
+        op.error = unconfirmed('the list as deleted');
+        return;
+      }
+      await d.sleep(SETTLE_MS[i]!);
+    }
+  }
+
+  async function runReorder(op: Operation): Promise<void> {
+    const id = playlistOf(op);
+    const pl = lists().playlist(id);
+    let order = (await d.reconcileList(id)).map((e) => e.entryId);
+    for (const m of op.moves ?? []) {
+      const target = m.before ?? m.after;
+      // an entry removed meanwhile has nothing to move
+      if (target === undefined || target === m.entryId || !order.includes(m.entryId) || !order.includes(target)) continue;
+      await write(() => pl.move(m.entryId, m.before !== undefined ? { before: m.before } : { after: target }));
+      order = applyMove(order, m);
+    }
+    const expected = order;
+    const matches = (entries: Entry[]) => {
+      const now = entries.map((e) => e.entryId).filter((x) => expected.includes(x));
+      const want = expected.filter((x) => now.includes(x));
+      return now.length === want.length && now.every((x, i) => x === want[i]);
+    };
+    if ((await readUntil(() => d.reconcileList(id), matches)) === null) op.error = unconfirmed('the new order');
+  }
+
+  async function runListStep(op: Operation): Promise<void> {
+    try {
+      if (op.kind === 'create-list') await runCreate(op);
+      else if (op.kind === 'rename-list') await runRename(op);
+      else if (op.kind === 'delete-list') await runDelete(op);
+      else await runReorder(op);
+    } catch (e) {
+      op.error = errorOf(e);
+    }
   }
 
   async function runOp(op: Operation): Promise<void> {
     op.status = 'running';
     op.error = null;
     changed();
+    const blocker = unmetDependency(op);
+    if (blocker !== null) {
+      // nothing is sent: e.g. a move's removal from Watch Later after its list add failed
+      const message = `Not run: ${lowerFirst(blocker)} didn't finish`;
+      for (const item of op.items) {
+        if (!isDoneState(item.state)) {
+          item.state = 'failed';
+          item.error = message;
+        }
+      }
+      op.error = { name: 'Rejected', message, details: { dependency: true } };
+      finish(op);
+      return;
+    }
+    if (isListStep(op)) {
+      await exclusive(() => runListStep(op));
+      finish(op);
+      return;
+    }
     if (op.kind === 'remove' && d.beforeRemove && !backedUp.has(op.id)) {
       try {
         await d.beforeRemove(op);
         backedUp.add(op.id);
       } catch (e) {
-        op.error = serializeError(e);
+        op.error = errorOf(e);
         finish(op);
         return;
       }
@@ -341,7 +556,8 @@ export function createQueue(d: QueueDeps): Queue {
         for (let op = nextRunnable(); op !== undefined; op = nextRunnable()) {
           solo.delete(op.id);
           await runOp(op);
-          if (op.status !== 'done' || op.error !== null) blocking.add(op.id);
+          // a change that wasn't run because an earlier one failed doesn't stop the others
+          if ((op.status !== 'done' || op.error !== null) && op.error?.details?.dependency !== true) blocking.add(op.id);
         }
       } finally {
         if (running === runner) running = null;
@@ -351,7 +567,7 @@ export function createQueue(d: QueueDeps): Queue {
     running = runner;
   }
 
-  function enqueue(kind: Operation['kind'], items: OpItem[], label: string, undoOf?: string): Operation {
+  function enqueue(kind: OpKind, items: OpItem[], label: string, undoOf?: string, extra: Partial<Operation> = {}): Operation {
     const op: Operation = {
       id: d.newId(),
       kind,
@@ -361,6 +577,7 @@ export function createQueue(d: QueueDeps): Queue {
       status: 'queued',
       error: null,
       undoOf: undoOf ?? null,
+      ...extra,
     };
     ops.unshift(op);
     changed();
@@ -392,6 +609,15 @@ export function createQueue(d: QueueDeps): Queue {
         label,
         undoOf,
       );
+    },
+    enqueueList(r) {
+      const extra: Partial<Operation> = {};
+      if (r.playlistId !== undefined) extra.playlistId = r.playlistId;
+      if (r.title !== undefined) extra.title = r.title;
+      if (r.moves !== undefined) extra.moves = r.moves.map((m) => ({ ...m }));
+      if (r.dependsOn !== undefined) extra.dependsOn = [...r.dependsOn];
+      const items = (r.items ?? []).map((i) => ({ ...i, state: 'queued' as const }));
+      return enqueue(r.kind, items, r.label, r.undoOf, extra);
     },
     operations: () => snapshot,
     subscribe(fn) {
@@ -452,23 +678,26 @@ export function createQueue(d: QueueDeps): Queue {
         changed();
         return [];
       }
-      const uncertain = (o: Operation) => o.items.filter((i) => i.state === 'sending');
-      if (unfinished.some((o) => uncertain(o).length > 0)) {
+      // list steps check YouTube themselves when they continue
+      const uncertain = (o: Operation) => (isListStep(o) ? [] : o.items.filter((i) => i.state === 'sending'));
+      const playlists = [...new Set(unfinished.filter((o) => uncertain(o).length > 0).map(playlistOf))];
+      for (const playlistId of playlists) {
+        const ofPlaylist = unfinished.filter((o) => playlistOf(o) === playlistId && uncertain(o).length > 0);
         try {
-          const entries = await d.reconcileList();
-          for (const o of unfinished) {
+          const entries = await d.reconcileList(playlistId);
+          for (const o of ofPlaylist) {
             const items = uncertain(o);
             settle(o, items, entries);
             requeueNotApplied(items);
           }
         } catch (e) {
           // Still unknown: continuing checks them first.
-          for (const o of unfinished) if (uncertain(o).length > 0) o.error = serializeError(e);
+          for (const o of ofPlaylist) o.error = errorOf(e);
         }
       }
       const paused: Operation[] = [];
       for (const o of unfinished) {
-        if (o.items.some((i) => i.state === 'queued' || i.state === 'sending')) {
+        if (isListStep(o) || o.items.some((i) => i.state === 'queued' || i.state === 'sending')) {
           o.status = 'paused';
           paused.push(o);
         } else {

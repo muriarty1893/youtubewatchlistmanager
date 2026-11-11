@@ -15,15 +15,34 @@ export interface OpItem {
 
 export type OpStatus = 'queued' | 'running' | 'done' | 'partial' | 'failed' | 'paused';
 
+export type OpKind = 'remove' | 'add' | 'create-list' | 'rename-list' | 'delete-list' | 'reorder-list';
+
+/** One move inside a list: the entry goes right before or right after another entry. */
+export interface ListMove {
+  entryId: string;
+  before?: string;
+  after?: string;
+}
+
 export interface Operation {
   id: string;
-  kind: 'remove' | 'add';
+  kind: OpKind;
   label: string;
   items: OpItem[];
   createdAt: number;
   status: OpStatus;
   error: SerializedWlmError | null;
   undoOf: string | null;
+  /** the playlist it changes; absent means Watch Later ('WL'), as in operations saved before lists */
+  playlistId?: string;
+  /** create-list, rename-list: the list's (new) name */
+  title?: string;
+  /** reorder-list: applied in order */
+  moves?: ListMove[];
+  /** operations that must be done before this one runs (a move's list adds) */
+  dependsOn?: string[];
+  /** create-list: the new playlist, once YouTube created it */
+  createdPlaylistId?: string;
 }
 
 export interface CachedList {
