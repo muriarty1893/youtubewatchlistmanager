@@ -2,6 +2,8 @@ import { defineConfig } from 'wxt';
 
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
+  // when this build was made, shown in Settings (to tell machines' builds apart)
+  vite: () => ({ define: { __WLM_BUILD__: JSON.stringify(new Date().toISOString()) } }),
   manifest: {
     name: 'Watch Later Manager',
     // A fixed extension ID on every computer, so Chrome sync shares one storage between them

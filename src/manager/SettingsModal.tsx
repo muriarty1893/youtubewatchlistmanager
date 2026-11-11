@@ -19,6 +19,7 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
     if (opened) void controller.syncUsage().then(setUsage);
   }, [opened, controller]);
   const kb = (n: number) => `${Math.ceil(n / 1024)} KB`;
+  const built = typeof __WLM_BUILD__ === 'string' ? new Date(__WLM_BUILD__) : null;
   return (
     <Modal opened={opened} onClose={onClose} title="Settings" centered radius="lg" closeButtonProps={{ 'aria-label': 'Close' }}>
       <Stack gap="lg">
@@ -87,6 +88,10 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
             Bookmarks, notes and tags, custom orders, sorts, list layout and pins, imported lists, watched marks and these settings follow you through
             Chrome sync (same Google account in Chrome, with sync and Extensions on). Lists and their videos live on YouTube.
           </Text>
+          <Text size="xs" c="dimmed">
+            Changes from another computer arrive on their own, usually within seconds (Chrome decides when; sometimes a minute or two). Refresh picks
+            them up right away.
+          </Text>
           {usage !== null ? (
             <>
               <Progress value={(usage.used / usage.quota) * 100} color={usage.used / usage.quota > 0.85 ? 'red' : 'teal'} aria-label="Sync storage used" />
@@ -101,6 +106,9 @@ export function SettingsModal({ opened, onClose, controller, state, onShortcuts 
         <Button variant="subtle" color="gray" leftSection={<IconKeyboard size={16} />} onClick={onShortcuts} style={{ alignSelf: 'flex-start' }}>
           Keyboard shortcuts
         </Button>
+        <Text size="xs" c="dimmed">
+          {built ? `This build: ${built.toLocaleString()} — use the same build on every computer.` : 'Development build'}
+        </Text>
       </Stack>
     </Modal>
   );

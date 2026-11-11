@@ -516,6 +516,8 @@ export function createController(d: ControllerDeps): Controller {
   let sharedReady = false;
   /** what was last read from or written to sync, per key (JSON), to write only changes */
   const sharedSeen = new Map<string, string>();
+  /** keys being written from here: until written, sync still holds their old value */
+  const sharedWriting = new Map<string, number>();
   /** every bookmark line, as synced; lines are only dropped from it when deleted */
   let bookmarkMap: Record<string, SharedBookmark> = {};
 
@@ -524,6 +526,7 @@ export function createController(d: ControllerDeps): Controller {
     const json = JSON.stringify(value);
     if (sharedSeen.get(key) === json) return;
     sharedSeen.set(key, json);
+    sharedWriting.set(key, (sharedWriting.get(key) ?? 0) + 1);
     const shared = d.shared;
     later(async () => {
       try {
@@ -531,6 +534,10 @@ export function createController(d: ControllerDeps): Controller {
       } catch (e) {
         sharedSeen.delete(key);
         set({ notice: `Couldn't sync to your other computers: ${serializeError(e).message}` });
+      } finally {
+        const n = (sharedWriting.get(key) ?? 1) - 1;
+        if (n > 0) sharedWriting.set(key, n);
+        else sharedWriting.delete(key);
       }
     });
   }
@@ -666,6 +673,11 @@ export function createController(d: ControllerDeps): Controller {
     // only what changed since the last look (the first time: everything)
     for (const [k, v] of Object.entries(values)) {
       if (v === undefined) continue;
+      // our own newer value is still on its way: what sync has now is older
+      if (sharedWriting.has(k)) {
+        values[k as SharedKey] = undefined;
+        continue;
+      }
       const json = JSON.stringify(v);
       if (!first && sharedSeen.get(k) === json) values[k as SharedKey] = undefined;
       sharedSeen.set(k, json);
@@ -1571,6 +1583,8 @@ export function createController(d: ControllerDeps): Controller {
   function refresh(force = false): Promise<void> {
     refreshing ??= (async () => {
       let ok = false;
+      // Refresh also picks up what the other computers synced, right away
+      if (sharedReady) await pullShared();
       try {
         await queue.idle();
         await work;
