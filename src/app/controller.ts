@@ -521,12 +521,14 @@ export function createController(d: ControllerDeps): Controller {
     const pid = op.playlistId!;
     const title = listTitle(pid);
     const group = groupOf.get(op.id);
-    const prev = group !== undefined ? (await history.list()).find((r) => r.opId === group && r.kind === kind) : undefined;
+    // a triage session keeps one record per list and kind
+    const recordId = group !== undefined ? `${group}:${kind}:${pid}` : op.id;
+    const prev = group !== undefined ? (await history.list()).find((r) => r.opId === recordId) : undefined;
     const all = [...(prev?.items ?? []), ...items];
     const label =
       group === undefined ? op.label : kind === 'list-add' ? `Add ${plural(all.length, 'video')} to ${title}` : `Remove ${plural(all.length, 'video')} from ${title}`;
     await history.put({
-      opId: group ?? op.id,
+      opId: recordId,
       kind,
       at: d.now(),
       label,

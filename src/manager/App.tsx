@@ -2,9 +2,8 @@ import { Button } from '@mantine/core';
 import { IconChevronDown, IconPlaylistAdd } from '@tabler/icons-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent, type DragEvent } from 'react';
 import { WL_CAP, type AddResult, type Controller } from '../app/controller';
-import type { HistoryRecord } from '../app/types';
+import type { HistoryRecord, Row, Source } from '../app/types';
 import { AddToListMenu } from './AddToListMenu';
-import type { Entry } from '../youtube/types';
 import type { Transport } from '../youtube/transport';
 import { ActivityDrawer } from './ActivityDrawer';
 import classes from './App.module.css';
@@ -55,7 +54,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const [activityOpen, setActivityOpen] = useState(false);
   const [selfTest, setSelfTest] = useState<SelfTestKind | null>(null);
   /** triage walks a fixed snapshot of what was on screen when it started */
-  const [triage, setTriage] = useState<Entry[] | null>(null);
+  const [triage, setTriage] = useState<{ entries: Row[]; source: Source } | null>(null);
   const [dropping, setDropping] = useState(false);
   const dragDepth = useRef(0);
   const [addResult, setAddResult] = useState<{ text: string; problem: boolean } | null>(null);
@@ -220,7 +219,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
             onRename={() => setListDialog('rename')}
             onDelete={() => (openDraft ? controller.deleteDraft(openDraft.id) : setListDialog('delete'))}
           />
-          <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage(controller.visible())} />
+          <Toolbar controller={controller} state={state} matching={entries.length} view={view} onView={setView} onTriage={() => setTriage({ entries: controller.visible().filter((r) => !r.adding), source: state.source })} />
           {view === 'grid' ? <VideoGrid {...viewProps} /> : <VideoList {...viewProps} />}
         </main>
       </div>
@@ -267,8 +266,12 @@ export function App({ controller, transport, initialRect }: AppProps) {
       {triage !== null && (
         <TriageView
           controller={controller}
-          entries={triage}
-          total={state.list?.totalCount ?? 0}
+          state={state}
+          entries={triage.entries}
+          source={triage.source}
+          marks={marks}
+          total={triage.source.kind === 'list' ? (state.listData[triage.source.id]?.totalCount ?? triage.entries.length) : (state.list?.totalCount ?? 0)}
+          onProblem={(text) => setAddResult({ text, problem: true })}
           onExit={() => {
             setTriage(null);
             rootRef.current?.focus();

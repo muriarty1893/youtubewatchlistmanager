@@ -18,13 +18,15 @@ export interface AddToListMenuProps {
   canMove: boolean;
   /** the button that opens it */
   children: ReactElement;
-  /** after the videos were queued */
-  onDone?: () => void;
+  /** a triage session: its list changes share undo records */
+  group?: string | undefined;
+  /** after the videos were queued, with the names of the lists */
+  onDone?: (names: string[]) => void;
 }
 
 const videos = (n: number) => `${fmt(n)} video${n === 1 ? '' : 's'}`;
 
-export function AddToListMenu({ controller, state, videoIds, opened, onChange, canMove, children, onDone }: AddToListMenuProps) {
+export function AddToListMenu({ controller, state, videoIds, opened, onChange, canMove, children, group, onDone }: AddToListMenuProps) {
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [naming, setNaming] = useState(false);
   const [newName, setNewName] = useState('');
@@ -69,12 +71,12 @@ export function AddToListMenu({ controller, state, videoIds, opened, onChange, c
       const r = await controller.addToLists(
         videoIds,
         targets.map((t) => t.target),
-        { removeFromWatchLater: moving },
+        { removeFromWatchLater: moving, ...(group !== undefined ? { group } : {}) },
       );
       if ('error' in r) setError(r.error);
       else {
         onChange(false);
-        onDone?.();
+        onDone?.(targets.map((t) => t.name));
       }
     } finally {
       setSending(false);

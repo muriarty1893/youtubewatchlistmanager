@@ -189,8 +189,9 @@ test("a triage session's adds to one list are one undo step", async () => {
   await c.addToLists(['w2'], [{ listId: 'PL1' }], { group: 'g1' });
   await c.idle();
   const recs = c.getState().history.filter((r) => r.kind === 'list-add');
-  expect(recs.map((r) => [r.opId, r.items.map((i) => i.videoId)])).toEqual([['g1', ['w1', 'w2']]]);
-  c.undo('g1');
+  // one record per session, list and kind
+  expect(recs.map((r) => [r.opId, r.items.map((i) => i.videoId)])).toEqual([['g1:list-add:PL1', ['w1', 'w2']]]);
+  c.undo('g1:list-add:PL1');
   await c.idle();
   expect(order(yt, 'PL1')).toEqual([]);
 });
