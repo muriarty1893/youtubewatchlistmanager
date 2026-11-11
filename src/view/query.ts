@@ -114,7 +114,7 @@ function sortKeyOf(q: ViewQuery, customIndex: Map<string, number>): (e: Entry) =
   }
 }
 
-export function applyView(entries: Entry[], q: ViewQuery, customOrder: string[]): Entry[] {
+export function applyView<T extends Entry>(entries: T[], q: ViewQuery, customOrder: string[]): T[] {
   let out = entries;
   if (q.oldestN !== null) {
     const keep = new Set([...entries].sort((a, b) => b.position - a.position).slice(0, q.oldestN).map((e) => e.entryId));

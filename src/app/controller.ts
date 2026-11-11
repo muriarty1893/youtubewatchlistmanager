@@ -2,17 +2,19 @@
 // and turns user actions into queue operations. React only renders this state.
 
 import { createBackups, createHistory, backupToJson } from '../history/history';
+import { discoverLists, type Seen } from '../lists/discovery';
 import { extractVideoIds } from '../links/extract';
 import { reconcileOrder, moveIds, restoreAt } from '../order/order';
 import { createQueue } from '../queue/queue';
-import { KEYS, type KV } from '../store/kv';
-import { createSync } from '../sync/sync';
+import { KEYS, listKey, type KV } from '../store/kv';
+import { createSync, type Sync } from '../sync/sync';
 import { EMPTY_QUERY, applyView, type ViewQuery } from '../view/query';
 import { emptySelection, prune, selectAll, selectRange, setRange, toggle, type Selection } from '../view/selection';
 import type { WatchLaterApi } from '../youtube/api';
 import { serializeError, type SerializedWlmError } from '../youtube/errors';
+import { isNotFound, type PlaylistsApi } from '../youtube/playlists';
 import type { Entry } from '../youtube/types';
-import type { Backup, CachedList, HistoryRecord, Operation } from './types';
+import type { Backup, CachedList, HistoryRecord, KnownList, ListDraft, Operation, Row, SidebarList, Source } from './types';
 
 export const WL_CAP = 5000;
 
@@ -40,6 +42,18 @@ export interface AppState {
   noticeOpId: string | null;
   /** YouTube's last answer said the user is logged out; cleared by the next successful read */
   loggedOut: boolean;
+  /** lists are on: the controller has the user's playlists */
+  listsEnabled: boolean;
+  /** the user's lists (playlists made here), in the order they were made */
+  lists: SidebarList[];
+  /** lists named here, created on YouTube with their first videos */
+  drafts: ListDraft[];
+  /** each loaded list's copy of its videos */
+  listData: Record<string, CachedList>;
+  /** what the main view shows */
+  source: Source;
+  /** a list loading for the first time */
+  listLoading: string | null;
 }
 
 export interface AddResult {
@@ -52,7 +66,16 @@ export interface AddResult {
 export interface Controller {
   getState(): AppState;
   subscribe(fn: () => void): () => void;
-  visible(): Entry[];
+  /** The view's videos: Watch Later, the open list's, or none for a draft. */
+  visible(): Row[];
+  /** Shows Watch Later, a list (loaded the first time, quick-checked after) or a draft. */
+  openSource(source: Source): Promise<void>;
+  /** Finds the lists again, reading every playlist (the sidebar's "Refresh lists"). */
+  refreshLists(): Promise<void>;
+  createDraft(name: string): { id: string } | { error: string };
+  /** An error text, or null when renamed. */
+  renameDraft(id: string, name: string): string | null;
+  deleteDraft(id: string): void;
   start(): Promise<void>;
   refresh(force?: boolean): Promise<void>;
   refreshIfStale(maxAgeMs?: number): Promise<void>;
@@ -81,6 +104,8 @@ export interface Controller {
 
 export interface ControllerDeps {
   api: WatchLaterApi;
+  /** the user's playlists; without it, lists are off */
+  playlists?: PlaylistsApi;
   kv: KV;
   now: () => number;
   sleep: (ms: number) => Promise<void>;
@@ -90,6 +115,7 @@ export interface ControllerDeps {
 }
 
 const num = (n: number) => n.toLocaleString('en-US');
+export const MAX_LIST_NAME = 60;
 const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 const isDone = (state: string) => state === 'confirmed' || state === 'already';
 
@@ -122,6 +148,14 @@ export function createController(d: ControllerDeps): Controller {
   const backupGroupOf = new Map<string, string>();
   const backedUpGroups = new Set<string>();
   let refreshing: Promise<void> | null = null;
+  const playlists = d.playlists;
+  /** the user's lists in the order they were made (saved as wlm.lists) */
+  let known: KnownList[] = [];
+  /** playlists read once: lists and others (saved as wlm.playlistsSeen) */
+  let seen: Seen = {};
+  /** Watch Later's sort while a list is open */
+  let wlSort: Pick<ViewQuery, 'sort' | 'desc' | 'oldestN'> | null = null;
+  const listSyncs = new Map<string, Sync>();
 
   // Full list loads and queue batches never interleave: both run inside this section.
   let lockTail: Promise<unknown> = Promise.resolve();
@@ -146,6 +180,12 @@ export function createController(d: ControllerDeps): Controller {
     notice: null,
     noticeOpId: null,
     loggedOut: false,
+    listsEnabled: playlists !== undefined,
+    lists: [],
+    drafts: [],
+    listData: {},
+    source: { kind: 'wl' },
+    listLoading: null,
   };
 
   function set(patch: Partial<AppState>): void {
@@ -213,11 +253,118 @@ export function createController(d: ControllerDeps): Controller {
     }
   }
 
+  function listSync(id: string): Sync {
+    let s = listSyncs.get(id);
+    if (s === undefined) {
+      s = createSync({ api: playlists!.playlist(id), kv: d.kv, now: d.now, sleep: d.sleep, cacheKey: listKey(id) });
+      listSyncs.set(id, s);
+    }
+    return s;
+  }
+
+  function sidebarLists(): SidebarList[] {
+    return known.map((l) => ({ ...l, pending: null }));
+  }
+
+  /** New known lists: shown, and saved with what has been seen. */
+  function setKnown(next: KnownList[]): void {
+    known = next;
+    set({ lists: sidebarLists() });
+    later(() => d.kv.setMany({ [KEYS.lists]: known, [KEYS.playlistsSeen]: seen }));
+  }
+
+  /** A list's videos as loaded; its sidebar count follows. */
+  function installList(id: string, data: CachedList): void {
+    set({ listData: { ...state.listData, [id]: data } });
+    const k = known.find((l) => l.id === id);
+    if (k !== undefined && k.count !== data.totalCount) setKnown(known.map((l) => (l.id === id ? { ...l, count: data.totalCount } : l)));
+  }
+
+  /** Loads a list: 'check' uses its copy when a quick check finds it unchanged. Doesn't take the lock. */
+  async function loadList(id: string, mode: 'check' | 'full'): Promise<CachedList> {
+    const sync = listSync(id);
+    if (mode === 'check') {
+      const copy = state.listData[id] ?? (await sync.loadCached());
+      if (copy !== null && (await sync.quickCheck(copy)) === 'unchanged') {
+        const data = { ...copy, syncedAt: d.now() };
+        installList(id, data);
+        return data;
+      }
+    }
+    const r = await sync.fullRefresh();
+    installList(id, r.list);
+    return r.list;
+  }
+
+  /** Lists that are no longer lists leave the sidebar; an open one goes back to Watch Later. */
+  function dropLists(ids: string[]): void {
+    if (ids.length === 0) return;
+    const gone = new Set(ids);
+    for (const id of ids) {
+      listSyncs.delete(id);
+      if (seen[id] === 'list') delete seen[id];
+    }
+    const listData = Object.fromEntries(Object.entries(state.listData).filter(([id]) => !gone.has(id)));
+    set({ listData });
+    if (state.source.kind === 'list' && gone.has(state.source.id)) showSource({ kind: 'wl' });
+    setKnown(known.filter((l) => !gone.has(l.id)));
+  }
+
+  /** Switches the view at once (loading is separate): clears the selection and swaps sorts. */
+  function showSource(source: Source): void {
+    let query = state.query;
+    if (source.kind !== 'wl') {
+      if (state.source.kind === 'wl') wlSort = { sort: query.sort, desc: query.desc, oldestN: query.oldestN };
+      query = { ...query, sort: 'custom', desc: false, oldestN: null };
+    } else if (state.source.kind !== 'wl' && wlSort !== null) {
+      query = { ...query, ...wlSort };
+      wlSort = null;
+    }
+    set({ source, query, selection: emptySelection });
+  }
+
+  /** Discovery: lists keep their sidebar order; new ones go last; dropped ones leave. */
+  async function refreshLists(full: boolean): Promise<void> {
+    if (playlists === undefined) return;
+    try {
+      const r = await discoverLists(playlists, full ? {} : seen);
+      seen = r.seen;
+      const found = new Map(r.lists.map((l) => [l.id, l]));
+      dropLists(known.filter((l) => !found.has(l.id)).map((l) => l.id));
+      setKnown([...known.map((l) => found.get(l.id)!), ...r.lists.filter((l) => !known.some((k) => k.id === l.id))]);
+      noteAuth(null);
+      const open = state.source;
+      if (open.kind === 'list') await exclusive(() => loadList(open.id, 'check'));
+    } catch (e) {
+      noteAuth(serializeError(e).name);
+      set({ notice: `Couldn't refresh your lists: ${serializeError(e).message}` });
+    }
+  }
+
+  function validateName(name: string, exceptId?: string): string | null {
+    const n = name.trim();
+    if (n === '') return 'Give the list a name.';
+    if (n.length > MAX_LIST_NAME) return `Keep the name under ${MAX_LIST_NAME} characters.`;
+    const key = n.toLocaleLowerCase('tr');
+    const names = [
+      ...state.lists.filter((l) => l.id !== exceptId).map((l) => l.title),
+      ...state.drafts.filter((x) => x.id !== exceptId).map((x) => x.name),
+    ];
+    return names.some((t) => t.toLocaleLowerCase('tr') === key) ? 'You already have a list with that name.' : null;
+  }
+
+  function setDrafts(drafts: ListDraft[]): void {
+    set({ drafts });
+    later(() => d.kv.set(KEYS.listDrafts, state.drafts));
+  }
+
   const queue = createQueue({
     api: d.api,
+    ...(playlists !== undefined ? { playlists } : {}),
     kv: d.kv,
     // Called by the queue from inside its exclusive batch: must not take the lock again.
-    reconcileList: async () => {
+    reconcileList: async (playlistId) => {
+      if (playlistId !== 'WL') return (await loadList(playlistId, 'full')).entries;
       await loadFull({ quiet: true });
       return state.list!.entries;
     },
@@ -355,18 +502,41 @@ export function createController(d: ControllerDeps): Controller {
     set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: restored' : 'Added', 'already in Watch Later'), noticeOpId: op.id });
   }
 
-  let memo: { list: CachedList | null; query: ViewQuery; order: string[]; out: Entry[] } | null = null;
-  function visible(): Entry[] {
-    const { list, query, customOrder } = state;
-    if (memo && memo.list === list && memo.query === query && memo.order === customOrder) return memo.out;
-    const out = list === null ? [] : applyView(list.entries, query, customOrder);
-    memo = { list, query, order: customOrder, out };
+  /** Watch Later rows keep their identity while their entry does. */
+  const wlRows = new WeakMap<Entry, Row>();
+  const wlRow = (e: Entry): Row => {
+    let r = wlRows.get(e);
+    if (r === undefined) {
+      r = { ...e, wlEntryId: e.entryId };
+      wlRows.set(e, r);
+    }
+    return r;
+  };
+
+  let memo: { list: CachedList | null; query: ViewQuery; order: string[]; source: Source; data: CachedList | undefined; out: Row[] } | null = null;
+  function visible(): Row[] {
+    const { list, query, customOrder, source } = state;
+    const data = source.kind === 'list' ? state.listData[source.id] : undefined;
+    if (memo && memo.list === list && memo.query === query && memo.order === customOrder && memo.source === source && memo.data === data) {
+      return memo.out;
+    }
+    let out: Row[] = [];
+    if (source.kind === 'wl') {
+      out = list === null ? [] : applyView(list.entries, query, customOrder).map(wlRow);
+    } else if (data !== undefined) {
+      const inWl = new Map((list?.entries ?? []).map((e) => [e.videoId, e.entryId]));
+      const rows = data.entries.map((e) => ({ ...e, wlEntryId: inWl.get(e.videoId) ?? null }));
+      // a list's own order is YouTube's playlist order ("List order")
+      out = applyView(rows, { ...query, oldestN: null }, data.entries.map((e) => e.videoId));
+    }
+    memo = { list, query, order: customOrder, source, data, out };
     return out;
   }
 
   /** One refresh at a time; it waits for queued work and runs exclusively with queue batches. */
   function refresh(force = false): Promise<void> {
     refreshing ??= (async () => {
+      let ok = false;
       try {
         await queue.idle();
         await work;
@@ -382,9 +552,13 @@ export function createController(d: ControllerDeps): Controller {
           }
           await loadFull();
         });
+        ok = true;
       } catch (e) {
         noteAuth(serializeError(e).name);
         set({ sync: { ...state.sync, phase: 'error', error: serializeError(e) } });
+      }
+      try {
+        if (ok) await refreshLists(false);
       } finally {
         refreshing = null;
       }
@@ -430,6 +604,18 @@ export function createController(d: ControllerDeps): Controller {
       ]);
       set({ customOrder: order ?? [], history: hist, backups: backs });
       if (cached !== null) applyList(cached);
+      if (playlists !== undefined) {
+        const [lists, seenBefore, drafts] = await Promise.all([
+          d.kv.get<KnownList[]>(KEYS.lists),
+          d.kv.get<Seen>(KEYS.playlistsSeen),
+          d.kv.get<ListDraft[]>(KEYS.listDrafts),
+        ]);
+        known = lists ?? [];
+        seen = seenBefore ?? {};
+        const copies = await Promise.all(known.map(async (l) => [l.id, await listSync(l.id).loadCached()] as const));
+        const listData = Object.fromEntries(copies.filter((c): c is readonly [string, CachedList] => c[1] !== null));
+        set({ lists: sidebarLists(), drafts: drafts ?? [], listData });
+      }
       try {
         const paused = await queue.resume();
         set({ paused });
@@ -445,6 +631,49 @@ export function createController(d: ControllerDeps): Controller {
     async refreshIfStale(maxAgeMs = 300_000) {
       // while logged out, any visit to the tab checks again: the user may have just logged in
       if (state.list === null || state.loggedOut || d.now() - state.list.syncedAt > maxAgeMs) await refresh(false);
+    },
+
+    async openSource(source) {
+      const exists =
+        source.kind === 'wl' ||
+        (source.kind === 'list' ? known.some((l) => l.id === source.id) : state.drafts.some((x) => x.id === source.id));
+      showSource(exists ? source : { kind: 'wl' });
+      if (!exists || source.kind !== 'list') return;
+      const id = source.id;
+      if (state.listData[id] === undefined) set({ listLoading: id });
+      try {
+        await exclusive(() => loadList(id, 'check'));
+        noteAuth(null);
+      } catch (e) {
+        noteAuth(serializeError(e).name);
+        if (isNotFound(e)) dropLists([id]);
+        const name = known.find((l) => l.id === id)?.title ?? 'the list';
+        set({ notice: isNotFound(e) ? 'This list no longer exists on YouTube' : `Couldn't load ${name}: ${serializeError(e).message}` });
+      } finally {
+        if (state.listLoading === id) set({ listLoading: null });
+      }
+    },
+
+    refreshLists: () => refreshLists(true),
+
+    createDraft(name) {
+      const error = validateName(name);
+      if (error !== null) return { error };
+      const id = `draft-${d.newId()}`;
+      setDrafts([...state.drafts, { id, name: name.trim() }]);
+      return { id };
+    },
+
+    renameDraft(id, name) {
+      const error = validateName(name, id);
+      if (error !== null) return error;
+      setDrafts(state.drafts.map((x) => (x.id === id ? { ...x, name: name.trim() } : x)));
+      return null;
+    },
+
+    deleteDraft(id) {
+      setDrafts(state.drafts.filter((x) => x.id !== id));
+      if (state.source.kind === 'draft' && state.source.id === id) showSource({ kind: 'wl' });
     },
 
     setQuery(patch) {

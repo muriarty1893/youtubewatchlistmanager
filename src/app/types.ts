@@ -54,6 +54,28 @@ export interface KnownList {
   count: number | null;
 }
 
+/** A list being changed on YouTube: shown in the sidebar until YouTube confirms it. */
+export type ListPending = 'renaming' | 'deleting' | null;
+
+/** A list as the sidebar shows it. */
+export interface SidebarList extends KnownList {
+  pending: ListPending;
+}
+
+/** A list named here but not created on YouTube yet: YouTube creates lists with their first videos. */
+export interface ListDraft {
+  id: string;
+  name: string;
+  /** the create-list operation making it on YouTube, while it runs */
+  creatingOpId?: string;
+}
+
+/** What the main view shows. */
+export type Source = { kind: 'wl' } | { kind: 'list'; id: string } | { kind: 'draft'; id: string };
+
+/** A video in the view; in a list, `entryId` is the list's entry and `wlEntryId` its Watch Later entry, if any. */
+export type Row = Entry & { wlEntryId: string | null };
+
 export interface CachedList {
   entries: Entry[];
   totalCount: number;
