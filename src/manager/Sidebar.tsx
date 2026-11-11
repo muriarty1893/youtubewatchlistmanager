@@ -1,8 +1,8 @@
-import { Button, Checkbox, Chip, NavLink, NumberInput, ScrollArea, Switch, Text, TextInput } from '@mantine/core';
+import { Badge, Button, Checkbox, Chip, NavLink, NumberInput, ScrollArea, SegmentedControl, Switch, Text, TextInput } from '@mantine/core';
 import { IconClock, IconSearch } from '@tabler/icons-react';
 import { useMemo, useState } from 'react';
 import type { AppState, Controller } from '../app/controller';
-import { channelCounts, isFiltered, normalizeText, type DurationPreset, type ViewQuery } from '../view/query';
+import { NO_FILTERS, channelCounts, filterCount, isFiltered, normalizeText, type DurationPreset, type ViewQuery } from '../view/query';
 import { fmt } from './format';
 import { ListsSection } from './ListsSection';
 import classes from './Sidebar.module.css';
@@ -26,6 +26,8 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
   const counts = useMemo(() => channelCounts(entries ?? []), [entries]);
   const [find, setFind] = useState('');
   const [showAll, setShowAll] = useState(false);
+  const [page, setPage] = useState<'lists' | 'filters'>('lists');
+  const active = filterCount(q);
 
   const needle = normalizeText(find);
   const matching = needle ? counts.filter((c) => normalizeText(channelLabel(c.channel)).includes(needle)) : counts;
@@ -39,85 +41,146 @@ export function Sidebar({ controller, state }: { controller: Controller; state: 
 
   return (
     <div className={classes.sidebar}>
-      <NavLink
-        component="button"
-        active={src.kind === 'wl'}
-        label="Watch Later"
-        leftSection={<IconClock size={16} />}
-        rightSection={<Text size="xs">{fmt(state.list?.totalCount ?? 0)}</Text>}
-        style={{ borderRadius: 8 }}
-        onClick={() => void controller.openSource({ kind: 'wl' })}
+      <SegmentedControl
+        fullWidth
+        size="xs"
+        aria-label="Side panel page"
+        value={page}
+        onChange={(v) => setPage(v as 'lists' | 'filters')}
+        data={[
+          { value: 'lists', label: 'Lists' },
+          {
+            value: 'filters',
+            label: (
+              <span className={classes.pageLabel}>
+                Filters
+                {active > 0 && (
+                  <Badge size="xs" circle variant="filled" aria-label={`${active} on`}>
+                    {active}
+                  </Badge>
+                )}
+              </span>
+            ),
+          },
+        ]}
       />
-
-      {state.listsEnabled && <ListsSection controller={controller} state={state} />}
-
-      <div>
-        <div className={classes.heading}>
-          <span>Filters</span>
-          {isFiltered(q) && (
-            <Button
-              variant="subtle"
-              size="compact-xs"
-              onClick={() => set({ search: '', channels: [], duration: null, oldestN: null, unavailableOnly: false })}
-            >
-              Clear
-            </Button>
-          )}
-        </div>
-        <div className={classes.group}>
-          <TextInput size="xs" placeholder="Find a channel" aria-label="Find a channel" leftSection={<IconSearch size={14} />} value={find} onChange={(e) => setFind(e.currentTarget.value)} />
-          <ScrollArea.Autosize mah={showAll ? 320 : undefined} type="auto" offsetScrollbars>
-            {shown.map(({ channel, count }) => (
-              <div key={channel || '(none)'} className={classes.channel} data-checked={String(q.channels.includes(channel))}>
-                <Checkbox size="xs" label={channelLabel(channel)} checked={q.channels.includes(channel)} onChange={() => toggleChannel(channel)} />
-                <span className={classes.count}>{fmt(count)}</span>
-              </div>
-            ))}
-          </ScrollArea.Autosize>
-          {matching.length > TOP_CHANNELS && (
-            <Button variant="subtle" size="compact-xs" color="gray" onClick={() => setShowAll((s) => !s)} style={{ alignSelf: 'flex-start' }}>
-              {showAll ? 'Show fewer' : `Show all ${fmt(matching.length)} channels`}
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <div className={classes.group}>
-        <div className={classes.heading} style={{ marginBottom: 0 }}>
-          <span>Length</span>
-        </div>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-          {LENGTHS.map(([key, label]) => (
-            <Chip key={key} size="xs" checked={q.duration === key} onChange={(on) => set({ duration: on ? key : null })}>
-              {label}
-            </Chip>
-          ))}
-          <Chip size="xs" checked={custom !== null} onChange={(on) => set({ duration: on ? { minSec: 0, maxSec: 3600 } : null })}>
-            Custom
-          </Chip>
-        </div>
-        {custom !== null && (
-          <div className={classes.range}>
-            <NumberInput size="xs" label="Minimum minutes" min={0} value={Math.round(custom.minSec / 60)} onChange={(v) => setCustom({ minSec: Number(v || 0) * 60 })} />
-            <NumberInput size="xs" label="Maximum minutes" min={0} value={Math.round(custom.maxSec / 60)} onChange={(v) => setCustom({ maxSec: Number(v || 0) * 60 })} />
-          </div>
-        )}
-      </div>
-
-      <div className={classes.group}>
-        {src.kind === 'wl' && (
-          <NumberInput
-            size="xs"
-            label="Only the oldest"
-            description="in YouTube order"
-            placeholder="All"
-            min={1}
-            value={q.oldestN ?? ''}
-            onChange={(v) => set({ oldestN: v === '' ? null : Math.max(1, Number(v)) })}
+      {page === 'lists' ? (
+        <>
+          <NavLink
+            component="button"
+            active={src.kind === 'wl'}
+            label="Watch Later"
+            leftSection={<IconClock size={16} />}
+            rightSection={<Text size="xs">{fmt(state.list?.totalCount ?? 0)}</Text>}
+            style={{ borderRadius: 8 }}
+            onClick={() => void controller.openSource({ kind: 'wl' })}
           />
-        )}
-        <Switch size="sm" label="Only unavailable videos" checked={q.unavailableOnly} onChange={(e) => set({ unavailableOnly: e.currentTarget.checked })} />
-      </div>
+
+          {state.listsEnabled && <ListsSection controller={controller} state={state} />}
+        </>
+      ) : (
+        <>
+          <div>
+            <div className={classes.heading}>
+              <span>Filters</span>
+              {isFiltered(q) && (
+                <Button variant="subtle" size="compact-xs" onClick={() => set(NO_FILTERS)}>
+                  Clear
+                </Button>
+              )}
+            </div>
+            <div className={classes.group}>
+              <TextInput
+                size="xs"
+                placeholder="Find a channel"
+                aria-label="Find a channel"
+                leftSection={<IconSearch size={14} />}
+                value={find}
+                onChange={(e) => setFind(e.currentTarget.value)}
+              />
+              <ScrollArea.Autosize mah={showAll ? 320 : undefined} type="scroll" scrollbarSize={6}>
+                {shown.map(({ channel, count }) => (
+                  <div key={channel || '(none)'} className={classes.channel} data-checked={String(q.channels.includes(channel))}>
+                    <Checkbox size="xs" label={channelLabel(channel)} checked={q.channels.includes(channel)} onChange={() => toggleChannel(channel)} />
+                    <span className={classes.count}>{fmt(count)}</span>
+                  </div>
+                ))}
+              </ScrollArea.Autosize>
+              {matching.length > TOP_CHANNELS && (
+                <Button variant="subtle" size="compact-xs" color="gray" onClick={() => setShowAll((s) => !s)} style={{ alignSelf: 'flex-start' }}>
+                  {showAll ? 'Show fewer' : `Show all ${fmt(matching.length)} channels`}
+                </Button>
+              )}
+            </div>
+          </div>
+
+          <div className={classes.group}>
+            <div className={classes.heading} style={{ marginBottom: 0 }}>
+              <span>Length</span>
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {LENGTHS.map(([key, label]) => (
+                <Chip key={key} size="xs" checked={q.duration === key} onChange={(on) => set({ duration: on ? key : null })}>
+                  {label}
+                </Chip>
+              ))}
+              <Chip size="xs" checked={custom !== null} onChange={(on) => set({ duration: on ? { minSec: 0, maxSec: 3600 } : null })}>
+                Custom
+              </Chip>
+            </div>
+            {custom !== null && (
+              <div className={classes.range}>
+                <NumberInput
+                  size="xs"
+                  label="Minimum minutes"
+                  min={0}
+                  value={Math.round(custom.minSec / 60)}
+                  onChange={(v) => setCustom({ minSec: Number(v || 0) * 60 })}
+                />
+                <NumberInput
+                  size="xs"
+                  label="Maximum minutes"
+                  min={0}
+                  value={Math.round(custom.maxSec / 60)}
+                  onChange={(v) => setCustom({ maxSec: Number(v || 0) * 60 })}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className={classes.group}>
+            {src.kind === 'wl' && (
+              <NumberInput
+                size="xs"
+                label="Only the oldest"
+                description="in YouTube order"
+                placeholder="All"
+                min={1}
+                value={q.oldestN ?? ''}
+                onChange={(v) => set({ oldestN: v === '' ? null : Math.max(1, Number(v)) })}
+              />
+            )}
+            <Switch size="sm" label="Only unavailable videos" checked={q.unavailableOnly} onChange={(e) => set({ unavailableOnly: e.currentTarget.checked })} />
+          </div>
+
+          <div className={classes.group}>
+            <div className={classes.heading} style={{ marginBottom: 0 }}>
+              <span>Watched</span>
+            </div>
+            <SegmentedControl
+              size="xs"
+              aria-label="Watched videos"
+              value={q.watched}
+              onChange={(v) => set({ watched: v as ViewQuery['watched'] })}
+              data={[
+                { value: 'all', label: 'All' },
+                { value: 'hide', label: 'Unwatched' },
+                { value: 'only', label: 'Watched' },
+              ]}
+            />
+          </div>
+        </>
+      )}
     </div>
   );
 }

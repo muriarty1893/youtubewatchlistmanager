@@ -19,6 +19,10 @@ export interface ShortcutArgs {
   /** opens the keyboard shortcuts panel */
   openShortcuts?: (() => void) | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
+  /** adds a bookmark line above the selected or focused video */
+  addDivider?: (() => void) | undefined;
+  /** marks videos watched (or not, if they all are) */
+  markWatched?: ((videoIds: string[]) => void) | undefined;
   /** a dialog, triage or the drawer is open */
   blocked: boolean;
 }
@@ -89,6 +93,23 @@ export function useShortcuts(a: ShortcutArgs) {
         if (a.openShortcuts) {
           e.preventDefault();
           a.openShortcuts();
+        }
+        break;
+      case 'w': {
+        if (!a.markWatched) break;
+        // the selection, or the focused video
+        const ids = a.state.selection.ids.size > 0 ? [...a.state.selection.ids] : a.focusedId !== null ? [a.focusedId] : [];
+        const videoIds = a.entries.filter((x) => ids.includes(x.entryId)).map((x) => x.videoId);
+        if (videoIds.length > 0) {
+          e.preventDefault();
+          a.markWatched(videoIds);
+        }
+        break;
+      }
+      case 'b':
+        if (a.addDivider) {
+          e.preventDefault();
+          a.addDivider();
         }
         break;
       case 'l':

@@ -118,6 +118,8 @@ export interface HistoryRecord {
   items: HistoryItem[];
   /** reorder: Watch Later's custom order before; list-remove, list-reorder: the list's entry ids before */
   orderBefore: string[] | null;
+  /** list-remove: the list's custom order before (undo puts videos back there too) */
+  localOrderBefore?: string[];
   undone: boolean;
   /** list changes: the list, and for a move, what was added to which lists */
   list?: { playlistId: string; title: string; previousTitle?: string; added?: Array<{ playlistId: string; entryIds: string[] }> };

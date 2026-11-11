@@ -51,13 +51,16 @@ test("opening a list shows its videos in YouTube's playlist order, marks which a
   expect(s.selection.ids.size).toBe(0);
   expect(s.query).toMatchObject({ sort: 'custom', desc: false });
   const rows = c.visible();
+  // custom order: the newest added on top
   expect(rows.map((r) => [r.videoId, r.wlEntryId])).toEqual([
-    ['w2', wlEntry('w2')],
-    ['x9', null],
     ['w1', wlEntry('w1')],
+    ['x9', null],
+    ['w2', wlEntry('w2')],
   ]);
   // rows are the playlist's own entries
-  expect(rows.map((r) => r.entryId)).toEqual(list.entries().map((e) => e.entryId));
+  expect(rows.map((r) => r.entryId)).toEqual(list.entries().map((e) => e.entryId).reverse());
+  c.setQuery({ sort: 'youtube' });
+  expect(c.visible().map((r) => r.videoId)).toEqual(['w2', 'x9', 'w1']);
   expect(s.listData.PL1?.entries).toHaveLength(3);
 
   await c.openSource({ kind: 'wl' });

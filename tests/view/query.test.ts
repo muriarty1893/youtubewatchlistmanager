@@ -90,3 +90,12 @@ test('channelCounts', () => {
     { channel: 'B', count: 1 },
   ]);
 });
+
+test('total watch time reads like people say it', async () => {
+  const { totalTime, sumDuration } = await import('../../src/view/query');
+  expect(totalTime(0)).toBe('0 min');
+  expect(totalTime(45 * 60)).toBe('45 min');
+  expect(totalTime(3600 * 4 + 12 * 60)).toBe('4 h 12 min');
+  expect(totalTime(3600 * 1234)).toBe('1,234 h');
+  expect(sumDuration([{ durationSec: 60 }, { durationSec: null }, { durationSec: 30 }])).toBe(90);
+});

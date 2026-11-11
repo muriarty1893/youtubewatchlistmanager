@@ -24,7 +24,20 @@ export const KEYS = {
   listDrafts: 'wlm.listDrafts',
   /** the user's settings */
   settings: 'wlm.settings',
+  /** each view's last sort: Record<'wl' | listId | draftId, { sort, desc }> */
+  viewPrefs: 'wlm.viewPrefs',
+  /** divider names: Record<dividerId, name> (their places are in the orders) */
+  dividers: 'wlm.dividers',
+  /** how My lists is arranged: sublists, collapsed, sort */
+  listLayout: 'wlm.listLayout',
+  /** playlists made elsewhere that the user imported as lists */
+  importedLists: 'wlm.importedLists',
+  /** videos the user marked as watched (videoIds) */
+  watched: 'wlm.watched',
 } as const;
+
+/** A list's own custom order (its entryIds and dividers). */
+export const listOrderKey = (playlistId: string) => `wlm.listOrder.${playlistId}`;
 
 /** Where a list's own copy of its videos is kept. */
 export const listKey = (playlistId: string) => `wlm.list.${playlistId}`;

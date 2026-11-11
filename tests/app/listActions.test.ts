@@ -104,7 +104,8 @@ test('removing from a list saves a backup first, and undo puts the videos back i
   expect(s.backups[0]?.reason).toBe('Remove 2 videos from Podcasts');
   expect(s.backups[0]?.entries.map((e) => e.videoId)).toEqual(['a', 'b', 'c', 'd']);
   expect(order(yt, 'PL1')).toEqual(['a', 'd']);
-  expect(c.visible().map((r) => r.videoId)).toEqual(['a', 'd']);
+  // a list's custom order starts with the newest added on top
+  expect(c.visible().map((r) => r.videoId)).toEqual(['d', 'a']);
   const rec = record(s, 'list-remove');
   expect(rec.items.map((i) => i.videoId)).toEqual(['b', 'c']);
 
@@ -113,6 +114,9 @@ test('removing from a list saves a backup first, and undo puts the videos back i
   expect(order(yt, 'PL1')).toEqual(['a', 'b', 'c', 'd']);
   s = c.getState();
   expect(s.history.find((r) => r.opId === rec.opId)?.undone).toBe(true);
+  // back in their places in the custom order (newest on top), and in YouTube's order
+  expect(c.visible().map((r) => r.videoId)).toEqual(['d', 'c', 'b', 'a']);
+  c.setQuery({ sort: 'youtube' });
   expect(c.visible().map((r) => r.videoId)).toEqual(['a', 'b', 'c', 'd']);
 });
 

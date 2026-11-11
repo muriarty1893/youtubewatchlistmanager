@@ -13,6 +13,8 @@ export interface ViewQuery {
   /** keep the N entries with the highest position (oldest, since new videos land at the top) */
   oldestN: number | null;
   unavailableOnly: boolean;
+  /** videos marked as watched: shown with the rest, hidden, or the only ones shown */
+  watched: 'all' | 'hide' | 'only';
   sort: SortKey;
   desc: boolean;
 }
@@ -23,9 +25,28 @@ export const EMPTY_QUERY: ViewQuery = {
   duration: null,
   oldestN: null,
   unavailableOnly: false,
+  watched: 'all',
   sort: 'youtube',
   desc: false,
 };
+
+/** Every filter off (search included); the sort stays. */
+export const NO_FILTERS: Partial<ViewQuery> = { search: '', channels: [], duration: null, oldestN: null, unavailableOnly: false, watched: 'all' };
+
+/** The filters set, for the Filters page's label. */
+export function filterCount(q: ViewQuery): number {
+  return q.channels.length + Number(q.duration !== null) + Number(q.oldestN !== null) + Number(q.unavailableOnly) + Number(q.watched !== 'all');
+}
+
+/** Total length as people say it: "45 min", "4 h 12 min". */
+export function totalTime(sec: number): string {
+  const min = Math.round(sec / 60);
+  if (min < 60) return `${min} min`;
+  const h = Math.floor(min / 60);
+  return `${h.toLocaleString('en-US')} h${min % 60 ? ` ${min % 60} min` : ''}`;
+}
+
+export const sumDuration = (entries: Array<Pick<Entry, 'durationSec'>>) => entries.reduce((n, e) => n + (e.durationSec ?? 0), 0);
 
 export function normalizeText(s: string): string {
   return s
@@ -88,7 +109,7 @@ function matchesDuration(e: Entry, d: NonNullable<ViewQuery['duration']>): boole
 
 export function isFiltered(q: ViewQuery): boolean {
   return (
-    q.search.trim() !== '' || q.channels.length > 0 || q.duration !== null || q.oldestN !== null || q.unavailableOnly
+    q.search.trim() !== '' || q.channels.length > 0 || q.duration !== null || q.oldestN !== null || q.unavailableOnly || (q.watched ?? 'all') !== 'all'
   );
 }
 
@@ -97,12 +118,12 @@ type Key = number | string | null;
 /** One Turkish collator for every comparison: `localeCompare(…, 'tr')` builds one per call. */
 const collator = new Intl.Collator('tr');
 
-function sortKeyOf(q: ViewQuery, customIndex: Map<string, number>): (e: Entry) => Key {
+function sortKeyOf(q: ViewQuery, customIndex: Map<string, number>, orderKey: (e: Entry) => string): (e: Entry) => Key {
   switch (q.sort) {
     case 'youtube':
       return (e) => e.position;
     case 'custom':
-      return (e) => customIndex.get(e.videoId) ?? -1;
+      return (e) => customIndex.get(orderKey(e)) ?? -1;
     case 'title':
       return (e) => e.title;
     case 'channel':
@@ -114,13 +135,22 @@ function sortKeyOf(q: ViewQuery, customIndex: Map<string, number>): (e: Entry) =
   }
 }
 
-export function applyView<T extends Entry>(entries: T[], q: ViewQuery, customOrder: string[]): T[] {
+/** `orderKey`: the id the custom order holds for an entry (Watch Later: videoId; a list: entryId). */
+export function applyView<T extends Entry>(
+  entries: T[],
+  q: ViewQuery,
+  customOrder: string[],
+  orderKey: (e: Entry) => string = (e) => e.videoId,
+  watched: ReadonlySet<string> = new Set(),
+): T[] {
   let out = entries;
   if (q.oldestN !== null) {
     const keep = new Set([...entries].sort((a, b) => b.position - a.position).slice(0, q.oldestN).map((e) => e.entryId));
     out = out.filter((e) => keep.has(e.entryId));
   }
   if (q.unavailableOnly) out = out.filter((e) => !e.available);
+  if (q.watched === 'hide') out = out.filter((e) => !watched.has(e.videoId));
+  else if (q.watched === 'only') out = out.filter((e) => watched.has(e.videoId));
   if (q.channels.length > 0) {
     const set = new Set(q.channels);
     out = out.filter((e) => set.has(e.channelName ?? ''));
@@ -133,7 +163,7 @@ export function applyView<T extends Entry>(entries: T[], q: ViewQuery, customOrd
   if (needle !== '') out = out.filter((e) => searchText(e).includes(needle));
 
   const customIndex = new Map(customOrder.map((id, i) => [id, i]));
-  const keyOf = sortKeyOf(q, customIndex);
+  const keyOf = sortKeyOf(q, customIndex, orderKey);
   const dir = q.desc ? -1 : 1;
   const keyed = out.map((e) => ({ e, k: keyOf(e) }));
   keyed.sort((a, b) => {

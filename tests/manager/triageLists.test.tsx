@@ -62,7 +62,8 @@ test("D in a list's triage removes from the list, not from Watch Later", async (
   expect(screen.getByText('2 of 2')).toBeTruthy();
   press('Escape');
   await act(() => r.c.idle());
-  expect(order(yt, 'PL1')).toEqual(['x9']);
+  // the list opens newest first: x9 is the first card
+  expect(order(yt, 'PL1')).toEqual(['w1']);
   expect(order(yt, 'WL')).toEqual(['w1']);
   expect(removeWl).not.toHaveBeenCalled();
   expect(r.c.getState().backups).toHaveLength(1);

@@ -4,15 +4,16 @@
 import { createBackups, createHistory, backupToJson } from '../history/history';
 import { discoverLists, type Seen } from '../lists/discovery';
 import { extractVideoIds } from '../links/extract';
-import { reconcileOrder, moveIds, restoreAt } from '../order/order';
+import { reconcileOrder, moveIds, restoreAt, dividerToken, isDivider } from '../order/order';
+import { DEFAULT_LAYOUT, nest, placeBefore, type ListLayout, type ListSort } from '../lists/tree';
 import { createQueue } from '../queue/queue';
-import { KEYS, listKey, type KV } from '../store/kv';
+import { KEYS, listKey, listOrderKey, type KV } from '../store/kv';
 import { createSync, type Sync } from '../sync/sync';
-import { EMPTY_QUERY, applyView, type ViewQuery } from '../view/query';
+import { EMPTY_QUERY, applyView, type SortKey, type ViewQuery } from '../view/query';
 import { emptySelection, prune, selectAll, selectRange, setRange, toggle, type Selection } from '../view/selection';
 import type { WatchLaterApi } from '../youtube/api';
 import { serializeError, type SerializedWlmError } from '../youtube/errors';
-import { isNotFound, type PlaylistsApi } from '../youtube/playlists';
+import { isNotFound, type PlaylistsApi, type PlaylistSummary } from '../youtube/playlists';
 import type { Entry } from '../youtube/types';
 import type {
   Backup,
@@ -84,7 +85,22 @@ export interface AppState {
   /** the lists being checked after a sync: how far it got */
   listSync: { done: number; total: number } | null;
   settings: Settings;
+  /** each list's own custom order: its entryIds and dividers (newest added on top by default) */
+  listOrders: Record<string, string[]>;
+  /** divider names by id; where they are is in the orders */
+  dividers: Record<string, string>;
+  /** how My lists is arranged: sublists, collapsed lists, sort */
+  listLayout: ListLayout;
+  /** lists imported from the user's other playlists (they have no marker) */
+  imported: string[];
+  /** videos the user marked as watched */
+  watched: ReadonlySet<string>;
 }
+
+/** A view's sort, remembered per view (Watch Later, each list, each draft). */
+export type ViewPref = Pick<ViewQuery, 'sort' | 'desc'>;
+/** Where a divider goes: before the video with this order id (videoId in Watch Later, entryId in a list), or at the top / bottom. */
+export type DividerPlace = 'top' | 'bottom' | { before: string };
 
 export interface AddResult {
   queued: string[];
@@ -131,6 +147,26 @@ export interface Controller {
   addBack(videoIds: string[]): AddResult;
   /** Reorders a list on YouTube: the entries go to the top, the bottom, or before another entry. */
   moveInList(listId: string, entryIds: string[], to: 'top' | 'bottom' | { before: string }): void;
+  /** Reorders a list's own custom order (local, like Watch Later's): `before` is an entryId or a divider. */
+  moveInListOrder(listId: string, entryIds: string[], to: 'top' | 'bottom' | { before: string }): void;
+  /** Adds a named divider to what is open (Watch Later or a list); returns its id. */
+  addDivider(name: string, place: DividerPlace): string | null;
+  renameDivider(id: string, name: string): void;
+  deleteDivider(id: string): void;
+  moveDivider(id: string, place: DividerPlace): void;
+  /** My lists: sort, collapse, nest and place lists (local only). */
+  setListSort(sort: ListSort, desc: boolean): void;
+  toggleCollapsed(id: string): void;
+  nestList(id: string, parent: string | null): void;
+  placeListBefore(id: string, before: string): void;
+  /** The user's playlists that aren't lists yet. */
+  importable(): Promise<PlaylistSummary[] | { error: string }>;
+  /** Makes these playlists lists (nothing is written to YouTube). */
+  importLists(ids: string[]): Promise<{ imported: number } | { error: string }>;
+  /** Stops showing an imported list here (the playlist stays on YouTube). */
+  forgetList(id: string): void;
+  /** Marks videos watched (or not); with no `on`, watched unless they all already are. */
+  markWatched(videoIds: string[], on?: boolean): void;
   start(): Promise<void>;
   refresh(force?: boolean): Promise<void>;
   refreshIfStale(maxAgeMs?: number): Promise<void>;
@@ -230,13 +266,13 @@ export function createController(d: ControllerDeps): Controller {
   let known: KnownList[] = [];
   /** playlists read once: lists and others (saved as wlm.playlistsSeen) */
   let seen: Seen = {};
-  /** Watch Later's sort while a list is open */
-  let wlSort: Pick<ViewQuery, 'sort' | 'desc' | 'oldestN'> | null = null;
   const listSyncs = new Map<string, Sync>();
   /** triage sessions: an operation → the history record its session shares */
   const groupOf = new Map<string, string>();
   /** list removals: the list's entry order when they were asked for (undo puts videos back there) */
   const orderBeforeOf = new Map<string, string[]>();
+  /** list removals: the list's custom order when they were asked for */
+  const localOrderOf = new Map<string, string[]>();
   /** moves out of Watch Later: the removal → the list adds it waited for */
   const moveOf = new Map<string, { adds: string[]; where: string }>();
   /** list reorders: the order before and what moved (for their history record) */
@@ -273,7 +309,16 @@ export function createController(d: ControllerDeps): Controller {
     listLoading: null,
     listSync: null,
     settings: DEFAULT_SETTINGS,
+    listOrders: {},
+    dividers: {},
+    listLayout: DEFAULT_LAYOUT,
+    imported: [],
+    watched: new Set(),
   };
+  /** each view's last sort (saved as wlm.viewPrefs) */
+  let viewPrefs: Record<string, ViewPref> = {};
+  /** Watch Later's "Only the oldest" while a list is open */
+  let wlOldestN: number | null = null;
 
   function set(patch: Partial<AppState>): void {
     // a new notice is about nothing in particular unless it says which change it reports
@@ -392,6 +437,7 @@ export function createController(d: ControllerDeps): Controller {
   /** A list's videos as loaded; its sidebar count follows. */
   function installList(id: string, data: CachedList): void {
     set({ listData: { ...state.listData, [id]: data } });
+    reconcileListOrder(id, data);
     const k = known.find((l) => l.id === id);
     if (k !== undefined && k.count !== data.totalCount) setKnown(known.map((l) => (l.id === id ? { ...l, count: data.totalCount } : l)));
   }
@@ -412,6 +458,53 @@ export function createController(d: ControllerDeps): Controller {
     return r.list;
   }
 
+  /** A list's custom order after its videos changed: new ones on top, newest first; gone ones out. */
+  function reconcileListOrder(id: string, data: CachedList): void {
+    const before = state.listOrders[id] ?? [];
+    const { order } = reconcileOrder(before, data.entries, { keyOf: (e) => e.entryId, newAt: 'bottom' });
+    if (order.length === before.length && order.every((x, i) => x === before[i])) return;
+    setListOrder(id, order);
+  }
+
+  function setListOrder(id: string, order: string[]): void {
+    set({ listOrders: { ...state.listOrders, [id]: order } });
+    later(() => d.kv.set(listOrderKey(id), order));
+  }
+
+  const viewKey = (s: Source) => (s.kind === 'wl' ? 'wl' : s.id);
+  const defaultPref = (s: Source): ViewPref => ({ sort: s.kind === 'wl' ? 'youtube' : 'custom', desc: false });
+  const SORT_KEYS: SortKey[] = ['youtube', 'custom', 'title', 'channel', 'duration', 'published'];
+  function prefFor(s: Source): ViewPref {
+    const p = viewPrefs[viewKey(s)];
+    return p !== undefined && SORT_KEYS.includes(p.sort) ? { sort: p.sort, desc: p.desc === true } : defaultPref(s);
+  }
+
+  function setListLayout(layout: ListLayout): void {
+    if (layout === state.listLayout) return;
+    set({ listLayout: layout });
+    later(() => d.kv.set(KEYS.listLayout, layout));
+  }
+
+  function setDividerNames(names: Record<string, string>): void {
+    set({ dividers: names });
+    later(() => d.kv.set(KEYS.dividers, names));
+  }
+
+  /** The order holding this divider: Watch Later's, or a list's. */
+  function orderWithDivider(id: string): { listId: string | null; order: string[] } | null {
+    const token = dividerToken(id);
+    if (state.customOrder.includes(token)) return { listId: null, order: state.customOrder };
+    for (const [listId, order] of Object.entries(state.listOrders)) if (order.includes(token)) return { listId, order };
+    return null;
+  }
+
+  function putOrder(listId: string | null, order: string[]): void {
+    if (listId === null) {
+      set({ customOrder: order });
+      void saveOrder(order);
+    } else setListOrder(listId, order);
+  }
+
   /** Lists that are no longer lists leave the sidebar; an open one goes back to Watch Later. */
   function dropLists(ids: string[]): void {
     if (ids.length === 0) return;
@@ -421,21 +514,21 @@ export function createController(d: ControllerDeps): Controller {
       if (seen[id] === 'list') delete seen[id];
     }
     const listData = Object.fromEntries(Object.entries(state.listData).filter(([id]) => !gone.has(id)));
-    set({ listData });
+    const listOrders = Object.fromEntries(Object.entries(state.listOrders).filter(([id]) => !gone.has(id)));
+    set({ listData, listOrders });
+    if (state.imported.some((id) => gone.has(id))) {
+      set({ imported: state.imported.filter((id) => !gone.has(id)) });
+      later(() => d.kv.set(KEYS.importedLists, state.imported));
+    }
     if (state.source.kind === 'list' && gone.has(state.source.id)) showSource({ kind: 'wl' });
     setKnown(known.filter((l) => !gone.has(l.id)));
   }
 
-  /** Switches the view at once (loading is separate): clears the selection and swaps sorts. */
+  /** Switches the view at once (loading is separate): clears the selection and uses the view's last sort. */
   function showSource(source: Source): void {
-    let query = state.query;
-    if (source.kind !== 'wl') {
-      if (state.source.kind === 'wl') wlSort = { sort: query.sort, desc: query.desc, oldestN: query.oldestN };
-      query = { ...query, sort: 'custom', desc: false, oldestN: null };
-    } else if (state.source.kind !== 'wl' && wlSort !== null) {
-      query = { ...query, ...wlSort };
-      wlSort = null;
-    }
+    let query = { ...state.query, ...prefFor(source) };
+    if (state.source.kind === 'wl' && source.kind !== 'wl') wlOldestN = state.query.oldestN;
+    query = { ...query, oldestN: source.kind === 'wl' ? (state.source.kind === 'wl' ? state.query.oldestN : wlOldestN) : null };
     set({ source, query, selection: emptySelection });
   }
 
@@ -446,7 +539,7 @@ export function createController(d: ControllerDeps): Controller {
       const knownAtStart = new Set(known.map((l) => l.id));
       // a full look reads every playlist again, but keeps the known lists (listings lag behind)
       const input = full ? Object.fromEntries(Object.entries(seen).filter(([, kind]) => kind === 'list')) : seen;
-      const r = await discoverLists(playlists, input);
+      const r = await discoverLists(playlists, input, new Set(state.imported));
       // lists created while it ran are lists, whatever it read during their creation
       for (const l of known) if (!knownAtStart.has(l.id)) r.seen[l.id] = 'list';
       seen = r.seen;
@@ -585,6 +678,9 @@ export function createController(d: ControllerDeps): Controller {
       label,
       items: all,
       orderBefore: prev?.orderBefore ?? (kind === 'list-remove' ? (orderBeforeOf.get(op.id) ?? null) : null),
+      ...(kind === 'list-remove' && (prev?.localOrderBefore ?? localOrderOf.get(op.id)) !== undefined
+        ? { localOrderBefore: prev?.localOrderBefore ?? localOrderOf.get(op.id)! }
+        : {}),
       undone: false,
       list: { playlistId: pid, title },
     });
@@ -606,6 +702,32 @@ export function createController(d: ControllerDeps): Controller {
       if (next !== undefined) moves.push({ entryId: newId, before: next });
     });
     return moves;
+  }
+
+  /** Undoing a list removal: the re-added videos go back to their old places in the list's custom order. */
+  function restoreLocalPlaces(rec: HistoryRecord, op: Operation, pid: string): void {
+    const before = rec.localOrderBefore;
+    const order = state.listOrders[pid];
+    if (before === undefined || order === undefined) return;
+    const newIdOf = new Map(op.items.filter((i) => isDone(i.state) && i.entryId !== null).map((i) => [i.videoId, i.entryId!]));
+    const placed = new Map<string, string>();
+    for (const item of rec.items) {
+      const n = newIdOf.get(item.videoId);
+      if (n !== undefined && item.entryId !== null) placed.set(item.entryId, n);
+    }
+    if (placed.size === 0) return;
+    const moving = new Set(placed.values());
+    const rest = order.filter((x) => !moving.has(x));
+    const present = new Set(rest);
+    // walk the old order: kept ids where they are, re-added ones in their old spots
+    const out: string[] = [];
+    for (const id of before) {
+      if (placed.has(id)) out.push(placed.get(id)!);
+      else if (present.has(id)) out.push(id);
+    }
+    // anything that came in since stays on top, in its order
+    const inOut = new Set(out);
+    setListOrder(pid, [...rest.filter((x) => !inOut.has(x)), ...out]);
   }
 
   async function finishedListEdit(op: Operation): Promise<void> {
@@ -639,6 +761,7 @@ export function createController(d: ControllerDeps): Controller {
     } else {
       const rec = (await history.list()).find((r) => r.opId === op.undoOf);
       if (rec?.kind === 'list-remove' && isAdd) {
+        restoreLocalPlaces(rec, op, pid);
         const moves = movesBack(rec, op, state.listData[pid]);
         if (moves.length > 0) queue.enqueueList({ kind: 'reorder-list', label: `Undo: reorder ${title}`, playlistId: pid, moves, undoOf: rec.opId });
       }
@@ -1099,6 +1222,8 @@ export function createController(d: ControllerDeps): Controller {
     order: string[];
     source: Source;
     data: CachedList | undefined;
+    listOrder: string[] | undefined;
+    watched: ReadonlySet<string>;
     ops: Operation[];
     out: Row[];
   } | null = null;
@@ -1106,6 +1231,7 @@ export function createController(d: ControllerDeps): Controller {
     const { list, query, customOrder, source } = state;
     const data = source.kind === 'list' ? state.listData[source.id] : undefined;
     const ops = source.kind === 'list' ? state.operations : NO_OPS;
+    const listOrder = source.kind === 'list' ? state.listOrders[source.id] : undefined;
     if (
       memo &&
       memo.list === list &&
@@ -1113,13 +1239,15 @@ export function createController(d: ControllerDeps): Controller {
       memo.order === customOrder &&
       memo.source === source &&
       memo.data === data &&
+      memo.listOrder === listOrder &&
+      memo.watched === state.watched &&
       memo.ops === ops
     ) {
       return memo.out;
     }
     let out: Row[] = [];
     if (source.kind === 'wl') {
-      out = list === null ? [] : applyView(list.entries, query, customOrder).map(wlRow);
+      out = list === null ? [] : applyView(list.entries, query, customOrder, undefined, state.watched).map(wlRow);
     } else if (data !== undefined) {
       const inWl = new Map((list?.entries ?? []).map((e) => [e.videoId, e.entryId]));
       const rows: Row[] = data.entries.map((e) => ({ ...e, wlEntryId: inWl.get(e.videoId) ?? null }));
@@ -1140,10 +1268,10 @@ export function createController(d: ControllerDeps): Controller {
           });
         }
       }
-      // a list's own order is YouTube's playlist order ("List order")
-      out = applyView(rows, { ...query, oldestN: null }, rows.map((e) => e.videoId));
+      // "Custom order" is the list's own (newest added on top); "YouTube order" is the playlist's
+      out = applyView(rows, { ...query, oldestN: null }, listOrder ?? [], (e) => e.entryId, state.watched);
     }
-    memo = { list, query, order: customOrder, source, data, ops, out };
+    memo = { list, query, order: customOrder, source, data, listOrder, watched: state.watched, ops, out };
     return out;
   }
 
@@ -1298,19 +1426,38 @@ export function createController(d: ControllerDeps): Controller {
       ]);
       set({ customOrder: order ?? [], history: hist, backups: backs });
       if (cached !== null) applyList(cached);
-      const savedSettings = await d.kv.get<Partial<Settings>>(KEYS.settings);
+      const [savedSettings, prefs, dividerNames, watched] = await Promise.all([
+        d.kv.get<Partial<Settings>>(KEYS.settings),
+        d.kv.get<Record<string, ViewPref>>(KEYS.viewPrefs),
+        d.kv.get<Record<string, string>>(KEYS.dividers),
+        d.kv.get<string[]>(KEYS.watched),
+      ]);
+      if (watched !== undefined) set({ watched: new Set(watched) });
       if (savedSettings !== undefined) set({ settings: { ...DEFAULT_SETTINGS, ...savedSettings } });
+      viewPrefs = prefs ?? {};
+      set({ dividers: dividerNames ?? {}, query: { ...state.query, ...prefFor(state.source) } });
       if (playlists !== undefined) {
-        const [lists, seenBefore, drafts] = await Promise.all([
+        const [lists, seenBefore, drafts, layout, imported] = await Promise.all([
           d.kv.get<KnownList[]>(KEYS.lists),
           d.kv.get<Seen>(KEYS.playlistsSeen),
           d.kv.get<ListDraft[]>(KEYS.listDrafts),
+          d.kv.get<ListLayout>(KEYS.listLayout),
+          d.kv.get<string[]>(KEYS.importedLists),
         ]);
         known = lists ?? [];
         seen = seenBefore ?? {};
         const copies = await Promise.all(known.map(async (l) => [l.id, await listSync(l.id).loadCached()] as const));
         const listData = Object.fromEntries(copies.filter((c): c is readonly [string, CachedList] => c[1] !== null));
-        set({ lists: sidebarLists(), drafts: drafts ?? [], listData });
+        const orders = await Promise.all(known.map(async (l) => [l.id, (await d.kv.get<string[]>(listOrderKey(l.id))) ?? []] as const));
+        set({
+          lists: sidebarLists(),
+          drafts: drafts ?? [],
+          listData,
+          listOrders: Object.fromEntries(orders),
+          listLayout: { ...DEFAULT_LAYOUT, ...layout },
+          imported: imported ?? [],
+        });
+        for (const [id, data] of Object.entries(listData)) reconcileListOrder(id, data);
       }
       try {
         const paused = await queue.resume();
@@ -1386,6 +1533,7 @@ export function createController(d: ControllerDeps): Controller {
       set({ selection: { ids: new Set([...state.selection.ids].filter((id) => !taken.has(id))), anchor: state.selection.anchor } });
       const op = queue.enqueueList({ kind: 'remove', label: `Remove ${plural(items.length, 'video')} from ${l.title}`, playlistId: listId, items });
       orderBeforeOf.set(op.id, data.entries.map((e) => e.entryId));
+      if (state.listOrders[listId] !== undefined) localOrderOf.set(op.id, state.listOrders[listId]!);
       if (opts.group !== undefined) {
         groupOf.set(op.id, opts.group);
         backupGroupOf.set(op.id, opts.group);
@@ -1427,6 +1575,11 @@ export function createController(d: ControllerDeps): Controller {
 
     setQuery(patch) {
       set({ query: { ...state.query, ...patch } });
+      if ('sort' in patch || 'desc' in patch) {
+        viewPrefs = { ...viewPrefs, [viewKey(state.source)]: { sort: state.query.sort, desc: state.query.desc } };
+        const saved = viewPrefs;
+        later(() => d.kv.set(KEYS.viewPrefs, saved));
+      }
     },
     toggle(id) {
       set({ selection: toggle(state.selection, id) });
@@ -1503,6 +1656,151 @@ export function createController(d: ControllerDeps): Controller {
       reorderList(listId, target, moved, `Reorder ${l.title}`);
     },
 
+    moveInListOrder(listId, entryIds, to) {
+      const before = state.listOrders[listId];
+      const l = known.find((x) => x.id === listId);
+      if (before === undefined || l === undefined) return;
+      const order = moveIds(before, entryIds, to);
+      if (order.every((x, i) => x === before[i])) return;
+      setListOrder(listId, order);
+      later(async () => {
+        await history.record({
+          opId: d.newId(),
+          kind: 'reorder',
+          at: d.now(),
+          label: `Reorder ${plural(entryIds.length, 'video')} in ${l.title}`,
+          items: [],
+          orderBefore: before,
+          list: { playlistId: listId, title: l.title },
+        });
+        set({ history: await history.list() });
+      });
+    },
+
+    addDivider(name, place) {
+      const src = state.source;
+      if (src.kind === 'draft') return null;
+      const listId = src.kind === 'list' ? src.id : null;
+      const order = listId === null ? state.customOrder : state.listOrders[listId];
+      if (order === undefined) return null;
+      const id = d.newId();
+      const token = dividerToken(id);
+      const at = place === 'top' ? 0 : place === 'bottom' ? order.length : order.indexOf(place.before);
+      const next = [...order];
+      next.splice(at === -1 ? 0 : at, 0, token);
+      setDividerNames({ ...state.dividers, [id]: name.trim() || 'Bookmark' });
+      putOrder(listId, next);
+      return id;
+    },
+
+    renameDivider(id, name) {
+      if (name.trim() === '') return;
+      setDividerNames({ ...state.dividers, [id]: name.trim() });
+    },
+
+    deleteDivider(id) {
+      const where = orderWithDivider(id);
+      if (where !== null) putOrder(where.listId, where.order.filter((x) => x !== dividerToken(id)));
+      const { [id]: _, ...rest } = state.dividers;
+      setDividerNames(rest);
+    },
+
+    moveDivider(id, place) {
+      const where = orderWithDivider(id);
+      if (where === null) return;
+      const token = dividerToken(id);
+      if (typeof place === 'object' && place.before === token) return;
+      putOrder(where.listId, moveIds(where.order, [token], place));
+    },
+
+    setListSort(sort, desc) {
+      setListLayout({ ...state.listLayout, sort, desc });
+    },
+
+    toggleCollapsed(id) {
+      const c = state.listLayout.collapsed;
+      setListLayout({ ...state.listLayout, collapsed: c.includes(id) ? c.filter((x) => x !== id) : [...c, id] });
+    },
+
+    nestList(id, parent) {
+      setListLayout(nest(state.listLayout, id, parent, new Set(known.map((l) => l.id))));
+    },
+
+    placeListBefore(id, before) {
+      if (id === before) return;
+      setListLayout(placeBefore(known, state.listLayout, id, before));
+    },
+
+    async importable() {
+      if (playlists === undefined) return { error: 'Lists are off.' };
+      try {
+        const mine = await playlists.listMine();
+        noteAuth(null);
+        const have = new Set(known.map((l) => l.id));
+        return mine.filter((p) => !have.has(p.id));
+      } catch (e) {
+        noteAuth(serializeError(e).name);
+        return { error: `Couldn't read your playlists: ${serializeError(e).message}` };
+      }
+    },
+
+    async importLists(ids) {
+      if (playlists === undefined) return { error: 'Lists are off.' };
+      const fresh = [...new Set(ids)].filter((id) => !known.some((l) => l.id === id));
+      if (fresh.length === 0) return { imported: 0 };
+      let listed: PlaylistSummary[] = [];
+      try {
+        listed = await playlists.listMine();
+      } catch {
+        // privacy is only a detail: go on without it
+      }
+      const added: KnownList[] = [];
+      const failed: string[] = [];
+      for (const id of fresh) {
+        try {
+          const meta = await playlists.playlist(id).readMeta();
+          added.push({ id, title: meta.title, privacy: listed.find((p) => p.id === id)?.privacy ?? null, count: meta.count });
+        } catch (e) {
+          failed.push(`${listed.find((p) => p.id === id)?.title ?? id} (${serializeError(e).message})`);
+        }
+      }
+      if (added.length > 0) {
+        for (const l of added) seen[l.id] = 'list';
+        set({ imported: [...state.imported, ...added.map((l) => l.id)] });
+        later(() => d.kv.set(KEYS.importedLists, state.imported));
+        setKnown([...known, ...added]);
+      }
+      if (failed.length > 0) set({ notice: `Couldn't import ${failed.join(', ')}` });
+      else set({ notice: `Imported ${plural(added.length, 'list')}` });
+      return { imported: added.length };
+    },
+
+    forgetList(id) {
+      if (!state.imported.includes(id)) return;
+      seen[id] = 'other';
+      set({ imported: state.imported.filter((x) => x !== id) });
+      later(() => d.kv.set(KEYS.importedLists, state.imported));
+      const title = listTitle(id);
+      dropLists([id]);
+      // dropLists forgets what was seen of a list: it's a playlist the user keeps, just not here
+      seen[id] = 'other';
+      later(() => d.kv.set(KEYS.playlistsSeen, seen));
+      set({ notice: `${title} is no longer shown here (it stays on YouTube)` });
+    },
+
+    markWatched(videoIds, on) {
+      const ids = [...new Set(videoIds)];
+      if (ids.length === 0) return;
+      const mark = on ?? !ids.every((v) => state.watched.has(v));
+      const next = new Set(state.watched);
+      for (const v of ids) {
+        if (mark) next.add(v);
+        else next.delete(v);
+      }
+      set({ watched: next });
+      later(() => d.kv.set(KEYS.watched, [...next]));
+    },
+
     undoTarget,
 
     undo(opId) {
@@ -1528,8 +1826,27 @@ export function createController(d: ControllerDeps): Controller {
         undoList(rec, nothing);
         return;
       }
+      if (rec.kind === 'reorder' && rec.list !== undefined) {
+        const pid = rec.list.playlistId;
+        if (rec.orderBefore !== null && state.listOrders[pid] !== undefined) {
+          // keep dividers added since: they aren't part of the reorder
+          const now = state.listOrders[pid]!;
+          const kept = rec.orderBefore.filter((x) => !isDivider(x) || now.includes(x));
+          const extra = now.filter((x) => isDivider(x) && !kept.includes(x));
+          setListOrder(pid, [...kept, ...extra]);
+          const data = state.listData[pid];
+          if (data !== undefined) reconcileListOrder(pid, data);
+        }
+        later(async () => {
+          await history.markUndone(rec.opId);
+          set({ history: await history.list() });
+        });
+        return;
+      }
       if (rec.kind === 'reorder') {
-        const order = rec.orderBefore ?? state.customOrder;
+        const now = state.customOrder;
+        const kept = (rec.orderBefore ?? now).filter((x) => !isDivider(x) || now.includes(x));
+        const order = [...kept, ...now.filter((x) => isDivider(x) && !kept.includes(x))];
         set({ customOrder: order });
         later(async () => {
           await saveOrder(order);

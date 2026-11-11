@@ -1,5 +1,5 @@
 import { ActionBar, Button, Text } from '@mantine/core';
-import { IconArrowDown, IconArrowUp, IconClockMinus, IconTrash } from '@tabler/icons-react';
+import { IconArrowDown, IconArrowUp, IconClockMinus, IconClockPlus, IconEye, IconEyeOff, IconTrash } from '@tabler/icons-react';
 import type { ReactNode } from 'react';
 import { fmt } from './format';
 
@@ -17,6 +17,12 @@ export interface BulkBarProps {
   onRemove: () => void;
   /** list view: remove the selected from Watch Later */
   onRemoveFromWatchLater?: () => void;
+  /** list view: how many of the selected can be added to Watch Later, and doing it */
+  addableToWatchLater?: number;
+  onAddToWatchLater?: () => void;
+  /** every selected video is marked watched (the button unmarks) */
+  allWatched?: boolean;
+  onMarkWatched?: () => void;
   onMoveTop: () => void;
   onMoveBottom: () => void;
   onClear: () => void;
@@ -36,6 +42,11 @@ export function BulkBar(p: BulkBarProps) {
       )}
       <ActionBar.Divider />
       {p.addToList}
+      {p.onMarkWatched && (
+        <Button variant="subtle" color="gray" leftSection={p.allWatched ? <IconEyeOff size={15} /> : <IconEye size={15} />} onClick={p.onMarkWatched}>
+          {p.allWatched ? 'Mark not watched' : 'Mark watched'}
+        </Button>
+      )}
       <Button variant="subtle" color="gray" leftSection={<IconArrowUp size={15} />} onClick={p.onMoveTop}>
         Move to top
       </Button>
@@ -44,6 +55,11 @@ export function BulkBar(p: BulkBarProps) {
       </Button>
       {mode === 'list' ? (
         <>
+          {(p.addableToWatchLater ?? 0) > 0 && p.onAddToWatchLater && (
+            <Button variant="subtle" color="gray" leftSection={<IconClockPlus size={15} />} onClick={p.onAddToWatchLater}>
+              Add to Watch Later
+            </Button>
+          )}
           {inWatchLater > 0 && p.onRemoveFromWatchLater && (
             <Button variant="light" color="red" leftSection={<IconClockMinus size={15} />} onClick={p.onRemoveFromWatchLater}>
               {`Remove from Watch Later ${fmt(inWatchLater)}`}

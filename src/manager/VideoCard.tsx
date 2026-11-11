@@ -1,10 +1,11 @@
-import { Anchor, Badge, Button, Checkbox } from '@mantine/core';
+import { Anchor, Badge, Checkbox } from '@mantine/core';
 import { memo } from 'react';
 import type { Row } from '../app/types';
 import { fmt, formatDuration, thumbFor, watchUrl } from './format';
 import type { ListMark } from './listMarks';
 import { ListMarks } from './ListMarks';
 import classes from './VideoCard.module.css';
+import { WatchedButton } from './WatchedButton';
 
 export type RowPending = 'adding' | 'removing' | null;
 
@@ -16,13 +17,14 @@ export interface VideoCardProps {
   focused: boolean;
   /** the lists it is in */
   marks: ListMark[];
-  /** in a list view: Add back for videos not in Watch Later */
-  onAddBack?: ((videoId: string) => void) | undefined;
+  /** a dragged video would land right before this one */
+  dropBefore?: boolean;
+  watched?: boolean;
+  onWatched?: ((videoId: string) => void) | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, onAddBack, onCheck }: VideoCardProps) {
-  const outside = onAddBack !== undefined && e.wlEntryId === null && !e.adding;
+export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, isNew, focused, marks, dropBefore = false, watched = false, onWatched, onCheck }: VideoCardProps) {
   const meta = `${e.channelName ?? '—'}${e.publishedText ? ` · ${e.publishedText}` : ''}`;
   return (
     <div
@@ -32,6 +34,8 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
       data-selected={selected}
       data-focused={focused}
       data-pending={pending !== null}
+      data-drop-before={dropBefore}
+      data-watched={watched}
       draggable={!e.adding}
     >
       <div className={classes.thumb}>
@@ -42,6 +46,7 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
         )}
         {e.durationSec !== null && <span className={classes.duration}>{formatDuration(e.durationSec)}</span>}
         {e.progressPct !== null && <span className={classes.progress} style={{ width: `${e.progressPct}%` }} />}
+        {onWatched && !e.adding && <WatchedButton className={classes.watch} watched={watched} title={e.title} onClick={() => onWatched(e.videoId)} />}
         <Checkbox
           className={classes.check}
           aria-label={`Select ${e.title}`}
@@ -66,6 +71,11 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
             <span>{`#${fmt(e.position + 1)}`}</span>
           </>
         )}
+        {watched && (
+          <Badge size="xs" variant="light" color="teal">
+            Watched
+          </Badge>
+        )}
         {isNew && (
           <Badge size="xs" variant="light">
             New
@@ -75,16 +85,6 @@ export const VideoCard = memo(function VideoCard({ entry: e, selected, pending, 
           <Badge size="xs" variant="light" color="gray">
             {pending === 'adding' ? 'Adding…' : 'Removing…'}
           </Badge>
-        )}
-        {outside && (
-          <>
-            <Badge size="xs" variant="light" color="gray">
-              Not in Watch Later
-            </Badge>
-            <Button size="compact-xs" variant="subtle" onClick={() => onAddBack(e.videoId)}>
-              Add back
-            </Button>
-          </>
         )}
       </div>
     </div>

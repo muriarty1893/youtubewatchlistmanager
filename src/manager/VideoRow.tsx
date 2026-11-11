@@ -1,4 +1,4 @@
-import { Anchor, Badge, Button, Checkbox } from '@mantine/core';
+import { Anchor, Badge, Checkbox } from '@mantine/core';
 import { IconGripVertical } from '@tabler/icons-react';
 import { memo } from 'react';
 import type { Row } from '../app/types';
@@ -7,6 +7,7 @@ import type { ListMark } from './listMarks';
 import { ListMarks } from './ListMarks';
 import type { RowPending } from './VideoCard';
 import classes from './VideoRow.module.css';
+import { WatchedButton } from './WatchedButton';
 
 export interface VideoRowProps {
   entry: Row;
@@ -14,16 +15,16 @@ export interface VideoRowProps {
   selected: boolean;
   pending: RowPending;
   marks: ListMark[];
-  onAddBack?: ((videoId: string) => void) | undefined;
   isNew: boolean;
   focused: boolean;
   canReorder: boolean;
   dropBefore: boolean;
+  watched?: boolean;
+  onWatched?: ((videoId: string) => void) | undefined;
   onCheck: (entryId: string, shiftKey: boolean) => void;
 }
 
-export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, onAddBack, isNew, focused, canReorder, dropBefore, onCheck }: VideoRowProps) {
-  const outside = onAddBack !== undefined && e.wlEntryId === null && !e.adding;
+export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pending, marks, isNew, focused, canReorder, dropBefore, watched = false, onWatched, onCheck }: VideoRowProps) {
   return (
     <div
       className={classes.row}
@@ -35,6 +36,7 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
       data-focused={focused}
       data-pending={pending !== null}
       data-drop-before={dropBefore}
+      data-watched={watched}
     >
       {canReorder && !e.adding ? (
         <span className={classes.handle} draggable data-handle aria-label="Drag to reorder" title="Drag to reorder">
@@ -59,6 +61,11 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
               Unavailable
             </Badge>
           )}
+          {watched && (
+            <Badge size="xs" variant="light" color="teal">
+              Watched
+            </Badge>
+          )}
           {isNew && (
             <Badge size="xs" variant="light">
               New
@@ -69,16 +76,6 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
               {pending === 'adding' ? 'Adding…' : 'Removing…'}
             </Badge>
           )}
-          {outside && (
-            <>
-              <Badge size="xs" variant="light" color="gray">
-                Not in Watch Later
-              </Badge>
-              <Button size="compact-xs" variant="subtle" onClick={() => onAddBack(e.videoId)}>
-                Add back
-              </Button>
-            </>
-          )}
           <ListMarks marks={marks} />
         </div>
       </div>
@@ -87,6 +84,11 @@ export const VideoRow = memo(function VideoRow({ entry: e, top, selected, pendin
         {e.publishedText ?? ''}
       </span>
       <span className={classes.num}>{e.progressPct !== null ? `${e.progressPct}%` : ''}</span>
+      {onWatched && !e.adding ? (
+        <WatchedButton className={classes.watch} watched={watched} title={e.title} onClick={() => onWatched(e.videoId)} />
+      ) : (
+        <span />
+      )}
     </div>
   );
 });

@@ -94,8 +94,9 @@ test('in a list view, Remove from list asks first for several and backs up the l
   await act(() => c.idle());
   const rows = c.visible();
   act(() => {
+    // newest on top: c, b, a
+    c.toggle(rows[0]!.entryId);
     c.toggle(rows[1]!.entryId);
-    c.toggle(rows[2]!.entryId);
   });
   // b and c aren't in Watch Later
   expect(screen.queryByRole('button', { name: /Remove from Watch Later/ })).toBeNull();
@@ -108,7 +109,7 @@ test('in a list view, Remove from list asks first for several and backs up the l
 
   act(() => c.toggle(c.visible()[0]!.entryId));
   expect(screen.getByRole('button', { name: 'Remove from Watch Later 1' })).toBeTruthy();
-  const spy = vi.spyOn(c, 'moveInList');
+  const spy = vi.spyOn(c, 'moveInListOrder');
   fireEvent.click(screen.getByRole('button', { name: 'Move to bottom' }));
   expect(spy).toHaveBeenCalledWith('PL1', [c.visible()[0]!.entryId], 'bottom');
   await act(() => c.idle());

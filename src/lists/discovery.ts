@@ -25,7 +25,8 @@ async function readOrNull(api: PlaylistsApi, id: string): Promise<PlaylistMeta |
   }
 }
 
-export async function discoverLists(api: PlaylistsApi, seen: Seen): Promise<Discovery> {
+/** `imported`: playlists made elsewhere that the user made lists (no marker needed). */
+export async function discoverLists(api: PlaylistsApi, seen: Seen, imported: ReadonlySet<string> = new Set()): Promise<Discovery> {
   const listed = await api.listMine();
   const listedIds = new Set(listed.map((p) => p.id));
   const lists: KnownList[] = [];
@@ -33,7 +34,7 @@ export async function discoverLists(api: PlaylistsApi, seen: Seen): Promise<Disc
   const dropped: string[] = [];
 
   for (const p of listed) {
-    if (seen[p.id] === 'other') {
+    if (seen[p.id] === 'other' && !imported.has(p.id)) {
       next[p.id] = 'other';
       continue;
     }
@@ -43,7 +44,7 @@ export async function discoverLists(api: PlaylistsApi, seen: Seen): Promise<Disc
       if (seen[p.id] === 'list') dropped.push(p.id);
       continue;
     }
-    if (meta.description.includes(LIST_MARKER)) {
+    if (meta.description.includes(LIST_MARKER) || imported.has(p.id)) {
       next[p.id] = 'list';
       lists.push({ id: p.id, title: meta.title, privacy: p.privacy, count: meta.count });
     } else {
@@ -56,7 +57,7 @@ export async function discoverLists(api: PlaylistsApi, seen: Seen): Promise<Disc
   for (const [id, kind] of Object.entries(seen)) {
     if (kind !== 'list' || listedIds.has(id)) continue;
     const meta = await readOrNull(api, id);
-    if (meta !== null && meta.description.includes(LIST_MARKER)) {
+    if (meta !== null && (meta.description.includes(LIST_MARKER) || imported.has(id))) {
       next[id] = 'list';
       lists.push({ id, title: meta.title, privacy: null, count: meta.count });
     } else {

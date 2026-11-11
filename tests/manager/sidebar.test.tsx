@@ -12,10 +12,23 @@ function threeChannels(): Record<string, Partial<Entry>> {
   const names = ['Alpha', 'Beta', 'Gamma'];
   return Object.fromEntries(vids(30).map((v, i) => [v, { channelName: names[Math.floor(i / 10)]! }]));
 }
-const setup = () => renderManager(vids(30), { pageSize: 100, details: threeChannels() });
+/** the manager with the side panel's Filters page open */
+async function setup() {
+  const r = await renderManager(vids(30), { pageSize: 100, details: threeChannels() });
+  fireEvent.click(screen.getByRole('radio', { name: /Filters/ }));
+  return r;
+}
 
-test('the Watch Later item shows the total', async () => {
-  await setup();
+test('the Watch Later item shows the total; Filters is its own page of the side panel', async () => {
+  const { c } = await renderManager(vids(30), { pageSize: 100, details: threeChannels() });
+  expect(screen.queryByRole('checkbox', { name: 'Alpha' })).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: /Filters/ }));
+  expect(screen.queryByRole('button', { name: /Watch Later/ })).toBeNull();
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Alpha' }));
+  // the page's label counts the filters that are on
+  expect(screen.getByLabelText('1 on')).toBeTruthy();
+  act(() => c.setQuery({ channels: [] }));
+  fireEvent.click(screen.getByRole('radio', { name: /Lists/ }));
   expect(screen.getByRole('button', { name: /Watch Later/ }).textContent).toContain('30');
 });
 
@@ -71,4 +84,25 @@ test('Clear resets every filter', async () => {
   fireEvent.click(screen.getByRole('checkbox', { name: 'Shorts' }));
   fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
   expect(c.getState().query).toEqual({ ...EMPTY_QUERY, sort: 'title', desc: true });
+});
+
+test('watched videos: the eye button marks one, W marks the focused, and the filter hides them', async () => {
+  const { c, container } = await setup();
+  const first = c.visible()[0]!;
+  fireEvent.click(screen.getByRole('button', { name: `Mark as watched: ${first.title}` }));
+  expect(c.getState().watched.has(first.videoId)).toBe(true);
+  expect(screen.getByRole('button', { name: `Mark as not watched: ${first.title}` })).toBeTruthy();
+  const app = container.querySelector('[data-app]') as HTMLElement;
+  fireEvent.keyDown(app, { key: 'j' });
+  fireEvent.keyDown(app, { key: 'w' });
+  expect(c.getState().watched.has(first.videoId)).toBe(false);
+  fireEvent.keyDown(app, { key: 'j' });
+  fireEvent.keyDown(app, { key: 'w' });
+  expect(c.getState().watched.size).toBe(1);
+  fireEvent.click(screen.getByRole('radio', { name: 'Unwatched' }));
+  expect(c.visible()).toHaveLength(29);
+  fireEvent.click(screen.getByRole('radio', { name: 'Watched' }));
+  expect(c.visible()).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+  expect(c.getState().query.watched).toBe('all');
 });

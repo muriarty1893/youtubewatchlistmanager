@@ -50,7 +50,8 @@ test('opening a list shows its header and videos', async () => {
   const { c } = await renderLists(podcasts());
   await openPodcasts(c);
   expect(screen.getByRole('heading', { name: 'Podcasts' })).toBeTruthy();
-  expect(screen.getByText('3 videos · 2 not in Watch Later')).toBeTruthy();
+  expect(screen.getByText('3 videos')).toBeTruthy();
+  expect(screen.getByText(/^3 videos · .* total$/)).toBeTruthy();
   expect(screen.getByText('Title x9')).toBeTruthy();
   // back to Watch Later
   fireEvent.click(within(sidebar()).getByRole('button', { name: /Watch Later/ }));
@@ -79,8 +80,7 @@ test('Delete asks first, says the playlist is deleted on YouTube, and Undo in Ac
   fireEvent.click(screen.getByRole('button', { name: 'List menu' }));
   fireEvent.click(screen.getByRole('menuitem', { name: 'Delete list…' }));
   const dialog = screen.getByRole('dialog', { name: 'Delete “Podcasts”?' });
-  expect(dialog.textContent).toContain('This deletes the playlist on YouTube.');
-  expect(dialog.textContent).toContain('2 of its 3 videos aren’t in Watch Later.');
+  expect(dialog.textContent).toContain('This deletes the playlist and its 3 videos on YouTube.');
   expect(dialog.textContent).toContain('A backup is saved first, and you can undo this in Activity.');
   await vi.waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Cancel' })));
   fireEvent.click(within(dialog).getByRole('button', { name: 'Delete list' }));

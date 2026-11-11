@@ -94,6 +94,7 @@ test('reordering a list sends the moves, and undo restores the order', async () 
   yt.seedList('PL1', 'Podcasts', ['a', 'b', 'c', 'd'], { marker: true });
   await c.start();
   await c.openSource({ kind: 'list', id: 'PL1' });
+  c.setQuery({ sort: 'youtube' });
   const e = (v: string) => listEntry('PL1', v);
   c.moveInList('PL1', [e('c'), e('d')], 'top');
   await c.idle();
