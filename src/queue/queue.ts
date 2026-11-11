@@ -13,6 +13,8 @@ import type { EditOutcome, Entry } from '../youtube/types';
 
 /** An operation on a playlist that YouTube no longer has. */
 export const LIST_GONE = 'This list no longer exists on YouTube';
+/** An operation on a playlist whose marker was removed on YouTube: it is not touched. */
+export const NOT_A_LIST = 'This playlist is no longer one of your lists: its “Made with Watch Later Manager” line was removed on YouTube';
 /** YouTube shows changes after a moment: list confirmations read again after these pauses (about 30 s). */
 export const SETTLE_MS = [1000, 2000, 4000, 8000, 15000];
 
@@ -80,6 +82,7 @@ const isTerminal = (op: Operation) => op.status === 'done' || op.status === 'par
 /** create, rename, delete and reorder: one step each, not batches of items */
 const isListStep = (op: Operation) => op.kind !== 'add' && op.kind !== 'remove';
 const playlistOf = (op: Operation) => op.playlistId ?? 'WL';
+const onWatchLater = (op: Operation) => playlistOf(op) === 'WL';
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
 /** Errors as an operation keeps them: a playlist that isn't there any more is said plainly. */
@@ -372,21 +375,34 @@ export function createQueue(d: QueueDeps): Queue {
     }
   }
 
-  /** Create with the first videos, wait until YouTube shows it, mark it, then confirm name, marker and videos. */
+  /** Only playlists with the marker are written to (create-list writes the marker itself). */
+  async function assertList(playlistId: string): Promise<void> {
+    const meta = await lists().playlist(playlistId).readMeta();
+    if (!meta.description.includes(LIST_MARKER)) throw new WlmError('Rejected', NOT_A_LIST, { notList: true });
+  }
+
+  /**
+   * Create with the first batch of videos, wait until YouTube shows it, mark it, confirm name,
+   * marker and videos, then add the rest in ordinary batches (a retry sends what is left).
+   */
   async function runCreate(op: Operation): Promise<void> {
     const api = lists();
     if (op.createdPlaylistId === undefined) {
-      for (const item of op.items) item.state = 'sending';
+      const first = op.items.filter((i) => i.state === 'queued').slice(0, batchSize);
+      for (const item of first) item.state = 'sending';
       changed();
       try {
-        op.createdPlaylistId = await write(() => api.create(op.title!, op.items.map((i) => i.videoId)));
+        op.createdPlaylistId = await write(() => api.create(op.title!, first.map((i) => i.videoId)));
       } catch (e) {
-        for (const item of op.items) item.state = 'queued';
+        for (const item of first) item.state = 'queued';
         throw e;
       }
+      op.playlistId = op.createdPlaylistId;
       changed();
     }
     const id = op.createdPlaylistId;
+    // its later batches, count checks and reloads are on the new playlist
+    op.playlistId = id;
     const pl = api.playlist(id);
     const first = await readUntil(() => pl.readMeta(), () => true, true);
     if (first === null) {
@@ -399,12 +415,21 @@ export function createQueue(d: QueueDeps): Queue {
       op.error = unconfirmed("the new list's name and note");
       return;
     }
-    settle(op, op.items, await d.reconcileList(id));
-    changed();
+    const uncertain = op.items.filter((i) => i.state === 'sending');
+    if (uncertain.length > 0) {
+      settle(op, uncertain, await d.reconcileList(id));
+      changed();
+    }
+    for (;;) {
+      const batch = op.items.filter((i) => i.state === 'queued').slice(0, batchSize);
+      if (batch.length === 0) break;
+      if ((await runBatch(op, batch, true)) === 'stop') break;
+    }
   }
 
   async function runRename(op: Operation): Promise<void> {
     const pl = lists().playlist(playlistOf(op));
+    await assertList(playlistOf(op));
     await write(() => pl.rename(op.title!));
     if ((await readUntil(() => pl.readMeta(), (m) => m.title === op.title)) === null) op.error = unconfirmed('the new name');
   }
@@ -424,6 +449,7 @@ export function createQueue(d: QueueDeps): Queue {
     const id = playlistOf(op);
     // already gone (deleted elsewhere, or by an earlier try): nothing to send
     if (await isGone(id)) return;
+    await assertList(id);
     try {
       await write(() => lists().delete(id));
     } catch (e) {
@@ -443,6 +469,7 @@ export function createQueue(d: QueueDeps): Queue {
   async function runReorder(op: Operation): Promise<void> {
     const id = playlistOf(op);
     const pl = lists().playlist(id);
+    await assertList(id);
     let order = (await d.reconcileList(id)).map((e) => e.entryId);
     for (const m of op.moves ?? []) {
       const target = m.before ?? m.after;
@@ -493,6 +520,15 @@ export function createQueue(d: QueueDeps): Queue {
       await exclusive(() => runListStep(op));
       finish(op);
       return;
+    }
+    if (!onWatchLater(op)) {
+      try {
+        await exclusive(() => assertList(playlistOf(op)));
+      } catch (e) {
+        op.error = errorOf(e);
+        finish(op);
+        return;
+      }
     }
     if (op.kind === 'remove' && d.beforeRemove && !backedUp.has(op.id)) {
       try {
@@ -650,6 +686,8 @@ export function createQueue(d: QueueDeps): Queue {
     discard(opId) {
       const op = find(opId);
       if (!op) return;
+      // a list step that didn't finish has nothing to show for it: never 'done'
+      if (isListStep(op) && op.status !== 'done') op.error = { name: 'Rejected', message: 'Discarded', details: { discarded: true } };
       for (const item of op.items) {
         if (item.state === 'queued' || item.state === 'sending' || item.state === 'failed') {
           item.state = 'failed';

@@ -105,3 +105,28 @@ test('without playlists the lists section is hidden', async () => {
   await renderManager(vids(3));
   expect(screen.queryByText('My lists')).toBeNull();
 });
+
+test('undoing a new list asks before deleting the playlist on YouTube', async () => {
+  const yt = new FakeYouTube(['w1']);
+  const { c } = await renderLists(yt);
+  await act(async () => {
+    await c.addToLists(['w1'], [{ newName: 'Later' }]);
+  });
+  await act(() => c.idle());
+  const rec = c.getState().history.find((r) => r.kind === 'list-create')!;
+  fireEvent.click(screen.getByRole('button', { name: /^Activity/ }));
+  const drawer = screen.getByRole('dialog', { name: 'Activity' });
+  fireEvent.click(within(drawer).getByRole('tab', { name: 'Undo history' }));
+  const row = within(drawer).getByText(rec.label).closest('div')!.parentElement!;
+  fireEvent.click(within(row).getByRole('button', { name: 'Undo' }));
+  const dialog = screen.getByRole('dialog', { name: 'Delete “Later”?' });
+  expect(dialog.textContent).toContain('This deletes the playlist on YouTube.');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await act(() => c.idle());
+  expect(yt.list('PLfake1')).toBeDefined();
+
+  fireEvent.click(within(row).getByRole('button', { name: 'Undo' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: 'Delete “Later”?' })).getByRole('button', { name: 'Delete list' }));
+  await act(() => c.idle());
+  expect(yt.list('PLfake1')).toBeUndefined();
+});

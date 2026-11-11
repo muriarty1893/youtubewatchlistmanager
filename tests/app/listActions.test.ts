@@ -174,7 +174,10 @@ test('a list deleted elsewhere makes its queued change fail with the clear messa
   await c.start();
   await c.openSource({ kind: 'list', id: 'PL1' });
   yt.deleteElsewhere('PL1');
-  await c.addToLists(['w1'], [{ listId: 'PL1' }]);
+  // an add checks the list first, and says so at once
+  expect(await c.addToLists(['w1'], [{ listId: 'PL1' }])).toEqual({ error: 'Podcasts: This list no longer exists on YouTube' });
+  // a change already queued fails with the same message
+  c.renameList('PL1', 'Talks');
   await c.idle();
   const op = c.getState().operations.find((o) => o.playlistId === 'PL1')!;
   expect(op.status).toBe('failed');

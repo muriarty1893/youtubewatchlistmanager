@@ -41,7 +41,8 @@ export interface AppProps {
 type Confirm =
   | { kind: 'remove'; ids: string[] }
   | { kind: 'undo'; record: HistoryRecord }
-  | { kind: 'remove-list'; listId: string; name: string; ids: string[] };
+  | { kind: 'remove-list'; listId: string; name: string; ids: string[] }
+  | { kind: 'undo-create'; record: HistoryRecord };
 
 export function App({ controller, transport, initialRect }: AppProps) {
   const state = useController(controller);
@@ -89,6 +90,8 @@ export function App({ controller, transport, initialRect }: AppProps) {
       return;
     }
     if (target.kind === 'add' && target.items.length > 1) setConfirm({ kind: 'undo', record: target });
+    // undoing a new list deletes the playlist on YouTube: always ask
+    else if (target.kind === 'list-create') setConfirm({ kind: 'undo-create', record: target });
     else controller.undo(target.opId);
   };
 
@@ -178,7 +181,7 @@ export function App({ controller, transport, initialRect }: AppProps) {
     return entryIds.map((id) => byId.get(id)).filter((v): v is string => v !== undefined);
   };
 
-  const confirmCount = confirm === null ? 0 : confirm.kind === 'undo' ? confirm.record.items.length : confirm.ids.length;
+  const confirmCount = confirm === null ? 0 : confirm.kind === 'undo' || confirm.kind === 'undo-create' ? confirm.record.items.length : confirm.ids.length;
 
   const src = state.source;
   const openList = src.kind === 'list' ? state.lists.find((l) => l.id === src.id) : undefined;
@@ -311,19 +314,25 @@ export function App({ controller, transport, initialRect }: AppProps) {
       />
       <ConfirmModal
         opened={confirm !== null}
-        title={`Remove ${fmt(confirmCount)} videos from ${confirm?.kind === 'remove-list' ? confirm.name : 'Watch Later'}?`}
+        title={
+          confirm?.kind === 'undo-create'
+            ? `Delete “${confirm.record.list?.title ?? 'the list'}”?`
+            : `Remove ${fmt(confirmCount)} videos from ${confirm?.kind === 'remove-list' ? confirm.name : 'Watch Later'}?`
+        }
         body={
-          confirm?.kind === 'undo'
+          confirm?.kind === 'undo-create'
+            ? 'This deletes the playlist on YouTube. A backup is saved first.'
+            : confirm?.kind === 'undo'
             ? `This undoes “${confirm.record.label}”. A backup of your list is saved first.`
             : confirm?.kind === 'remove-list'
               ? 'A backup of the list is saved first.'
               : 'A backup of your list is saved first.'
         }
-        confirmLabel="Remove"
+        confirmLabel={confirm?.kind === 'undo-create' ? 'Delete list' : 'Remove'}
         onConfirm={() => {
           if (confirm?.kind === 'remove') controller.remove(confirm.ids);
           else if (confirm?.kind === 'remove-list') controller.removeFromList(confirm.listId, confirm.ids);
-          else if (confirm?.kind === 'undo') controller.undo(confirm.record.opId);
+          else if (confirm?.kind === 'undo' || confirm?.kind === 'undo-create') controller.undo(confirm.record.opId);
           closeConfirm();
         }}
         onCancel={closeConfirm}

@@ -149,8 +149,8 @@ describe('list operations', () => {
     await queue.idle();
     expect(op(r.id).status).toBe('done');
     expect(yt.meta('PL1')?.title).toBe('Talks');
-    // YouTube showed the old name twice before the new one
-    expect(yt.log.filter((l) => l === 'readMeta:PL1')).toHaveLength(3);
+    // one read checks its marker; then YouTube showed the old name twice before the new one
+    expect(yt.log.filter((l) => l === 'readMeta:PL1')).toHaveLength(4);
 
     const del = queue.enqueueList({ kind: 'delete-list', label: 'Delete list Talks', playlistId: 'PL1' });
     await queue.idle();
@@ -169,8 +169,8 @@ describe('list operations', () => {
 
   test('a rate-limited read after delete leaves delete-list failed, not done', async () => {
     const limited = new WlmError('RateLimited', 'YouTube is rate-limiting requests (HTTP 429).', { status: 429 });
-    // read 1 checks the list is still there; read 2 is the check after the delete
-    const { yt, queue, op } = setup({ yt: { failOn: [{ method: 'readMeta', call: 2, error: limited }] } });
+    // reads 1 and 2 check the list is still there and still marked; read 3 is the check after the delete
+    const { yt, queue, op } = setup({ yt: { failOn: [{ method: 'readMeta', call: 3, error: limited }] } });
     yt.seedList('PL1', 'Podcasts', ['a'], { marker: true });
     const del = queue.enqueueList({ kind: 'delete-list', label: 'Delete list Podcasts', playlistId: 'PL1' });
     await queue.idle();

@@ -156,6 +156,8 @@ export const MAX_LIST_NAME = 60;
 const plural = (n: number, word: string) => `${num(n)} ${word}${n === 1 ? '' : 's'}`;
 /** YouTube's limit, for Watch Later and for every playlist */
 export const LIST_CAP = 5000;
+/** Watch Later's view doesn't depend on operations: one shared empty list keeps its memo valid. */
+const NO_OPS: Operation[] = [];
 const isActive = (op: Operation) => op.status === 'queued' || op.status === 'running' || op.status === 'paused';
 
 /** A row for a video known only by its id and title. */
@@ -421,11 +423,16 @@ export function createController(d: ControllerDeps): Controller {
   async function refreshLists(full: boolean): Promise<void> {
     if (playlists === undefined) return;
     try {
-      const r = await discoverLists(playlists, full ? {} : seen);
+      const knownAtStart = new Set(known.map((l) => l.id));
+      // a full look reads every playlist again, but keeps the known lists (listings lag behind)
+      const input = full ? Object.fromEntries(Object.entries(seen).filter(([, kind]) => kind === 'list')) : seen;
+      const r = await discoverLists(playlists, input);
+      // lists created while it ran are lists, whatever it read during their creation
+      for (const l of known) if (!knownAtStart.has(l.id)) r.seen[l.id] = 'list';
       seen = r.seen;
       const found = new Map(r.lists.map((l) => [l.id, l]));
-      dropLists(known.filter((l) => !found.has(l.id)).map((l) => l.id));
-      setKnown([...known.map((l) => found.get(l.id)!), ...r.lists.filter((l) => !known.some((k) => k.id === l.id))]);
+      dropLists(known.filter((l) => knownAtStart.has(l.id) && !found.has(l.id)).map((l) => l.id));
+      setKnown([...known.map((l) => found.get(l.id) ?? l), ...r.lists.filter((l) => !known.some((k) => k.id === l.id))]);
       noteAuth(null);
       const open = state.source;
       if (open.kind === 'list') await exclusive(() => loadList(open.id, 'check'));
@@ -605,7 +612,8 @@ export function createController(d: ControllerDeps): Controller {
     const draft =
       state.drafts.find((x) => x.creatingOpId === op.id) ??
       (id !== undefined ? state.drafts.find((x) => x.creatingOpId === undefined && x.name.toLocaleLowerCase('tr') === key) : undefined);
-    const ok = id !== undefined && op.error === null && (op.status === 'done' || op.status === 'partial');
+    // made, once YouTube confirmed it (name and marker), even if some of its videos still failed
+    const ok = id !== undefined && (op.error === null || op.items.some((i) => isDone(i.state)));
     if (!ok) {
       // not made: the draft is a plain draft again
       if (draft !== undefined && id === undefined) setDrafts(state.drafts.map((x) => (x.id === draft.id ? { id: x.id, name: x.name } : x)));
@@ -1053,7 +1061,7 @@ export function createController(d: ControllerDeps): Controller {
   function visible(): Row[] {
     const { list, query, customOrder, source } = state;
     const data = source.kind === 'list' ? state.listData[source.id] : undefined;
-    const ops = source.kind === 'list' ? state.operations : [];
+    const ops = source.kind === 'list' ? state.operations : NO_OPS;
     if (
       memo &&
       memo.list === list &&
@@ -1166,13 +1174,13 @@ export function createController(d: ControllerDeps): Controller {
       if ('listId' in t) {
         const l = known.find((x) => x.id === t.listId);
         if (l === undefined) return { error: 'That list is gone.' };
-        let data = state.listData[l.id];
-        if (data === undefined) {
-          try {
-            data = await exclusive(() => loadList(l.id, 'check'));
-          } catch (e) {
-            return { error: isNotFound(e) ? `${l.title}: This list no longer exists on YouTube` : `Couldn't load ${l.title}: ${serializeError(e).message}` };
-          }
+        // checked with YouTube first (a quick check, or a load the first time): another
+        // computer or the phone may have added these videos, and YouTube would add a second copy
+        let data: CachedList;
+        try {
+          data = await exclusive(() => loadList(l.id, 'check'));
+        } catch (e) {
+          return { error: isNotFound(e) ? `${l.title}: This list no longer exists on YouTube` : `Couldn't load ${l.title}: ${serializeError(e).message}` };
         }
         const inList = new Set(data.entries.map((e) => e.videoId));
         const waiting = pendingAdds(l.id);
