@@ -36,6 +36,8 @@ export interface FakeOptions {
   applyThenFail?: { method: 'addVideos' | 'removeEntries'; call: number; error?: WlmError };
   /** per-video details merged into every entry (titles, channels, durations…) */
   details?: Record<string, Partial<Entry>>;
+  /** put before every entry id, so ids are unique across several fake playlists */
+  idPrefix?: string;
 }
 
 /** In-memory Watch Later with YouTube-like paging, for tests and previews of code that edits the real list. */
@@ -52,7 +54,7 @@ export class FakeWatchLater implements WatchLaterApi {
   private nextSet = 1;
 
   constructor(videoIds: string[], private readonly o: FakeOptions = {}) {
-    this.list = videoIds.map((videoId, i) => ({ entryId: `orig-${i}`, videoId }));
+    this.list = videoIds.map((videoId, i) => ({ entryId: `${o.idPrefix ?? ''}orig-${i}`, videoId }));
   }
 
   get totalCalls(): number {
@@ -87,7 +89,7 @@ export class FakeWatchLater implements WatchLaterApi {
 
   /** Simulates a video added from another device (lands at the top, like YouTube). */
   addElsewhere(videoId: string): void {
-    this.list.unshift({ entryId: `elsewhere-${this.nextSet++}`, videoId });
+    this.list.unshift({ entryId: `${this.o.idPrefix ?? ''}elsewhere-${this.nextSet++}`, videoId });
   }
 
   /** Simulates a removal made from another device. */
@@ -136,7 +138,7 @@ export class FakeWatchLater implements WatchLaterApi {
     for (const videoId of videoIds) {
       const present = this.list.some((x) => x.videoId === videoId);
       if (present && !this.o.duplicates) continue;
-      const entry = { entryId: `fake-set-${this.nextSet++}`, videoId };
+      const entry = { entryId: `${this.o.idPrefix ?? ''}fake-set-${this.nextSet++}`, videoId };
       const landsAt = present ? (this.o.duplicateLandsAt ?? this.o.addLandsAt ?? 'top') : (this.o.addLandsAt ?? 'top');
       if (landsAt === 'top') this.list.unshift(entry);
       else this.list.push(entry);
@@ -144,6 +146,20 @@ export class FakeWatchLater implements WatchLaterApi {
     }
     this.maybeFailAfterApply('addVideos');
     return { ok: true, status: 'STATUS_SUCCEEDED', addedSetVideoIds: added };
+  }
+
+  /** Moves an entry before or after another (a playlist reorder); unknown ids are refused like YouTube. */
+  moveEntry(entryId: string, to: { before: string } | { after: string }): void {
+    const target = 'before' in to ? to.before : to.after;
+    this.log.push(`move:${entryId}:${'before' in to ? 'before' : 'after'}:${target}`);
+    const item = this.list.find((x) => x.entryId === entryId);
+    if (item === undefined || !this.list.some((x) => x.entryId === target) || target === entryId) {
+      throw new WlmError('Rejected', 'Precondition check failed.', { status: 400, reason: 'Precondition check failed.' });
+    }
+    this.beforeWrite();
+    this.list = this.list.filter((x) => x !== item);
+    const at = this.list.findIndex((x) => x.entryId === target);
+    this.list.splice('before' in to ? at : at + 1, 0, item);
   }
 
   async removeEntries(entryIds: string[]): Promise<EditOutcome> {
