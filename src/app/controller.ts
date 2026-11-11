@@ -31,6 +31,20 @@ import type {
 
 export const WL_CAP = 5000;
 
+/** The user's settings (saved as wlm.settings; new ones start at their defaults). */
+export interface Settings {
+  /** syncing Watch Later also checks every list (otherwise only the open one) */
+  syncLists: boolean;
+  /** dragging videos from Watch Later onto a list moves them out of Watch Later */
+  dragMoves: boolean;
+  /** the Add to list menu starts with "Also remove from Watch Later" on */
+  moveByDefault: boolean;
+  /** Grid or List, as last chosen */
+  view: 'grid' | 'list';
+}
+
+export const DEFAULT_SETTINGS: Settings = { syncLists: true, dragMoves: true, moveByDefault: false, view: 'grid' };
+
 export interface SyncState {
   phase: 'idle' | 'loading' | 'error';
   loaded: number;
@@ -67,6 +81,9 @@ export interface AppState {
   source: Source;
   /** a list loading for the first time */
   listLoading: string | null;
+  /** the lists being checked after a sync: how far it got */
+  listSync: { done: number; total: number } | null;
+  settings: Settings;
 }
 
 export interface AddResult {
@@ -92,6 +109,7 @@ export interface Controller {
   /** An error text, or null when renamed. */
   renameDraft(id: string, name: string): string | null;
   deleteDraft(id: string): void;
+  setSettings(patch: Partial<Settings>): void;
   /**
    * Adds videos to lists, skipping videos already in each (a list never loaded is loaded first).
    * A draft or a new name creates the list on YouTube with these videos. A `group` (a triage
@@ -253,6 +271,8 @@ export function createController(d: ControllerDeps): Controller {
     listData: {},
     source: { kind: 'wl' },
     listLoading: null,
+    listSync: null,
+    settings: DEFAULT_SETTINGS,
   };
 
   function set(patch: Partial<AppState>): void {
@@ -434,12 +454,36 @@ export function createController(d: ControllerDeps): Controller {
       dropLists(known.filter((l) => knownAtStart.has(l.id) && !found.has(l.id)).map((l) => l.id));
       setKnown([...known.map((l) => found.get(l.id) ?? l), ...r.lists.filter((l) => !known.some((k) => k.id === l.id))]);
       noteAuth(null);
-      const open = state.source;
-      if (open.kind === 'list') await exclusive(() => loadList(open.id, 'check'));
     } catch (e) {
       noteAuth(serializeError(e).name);
       set({ notice: `Couldn't refresh your lists: ${serializeError(e).message}` });
+      return;
     }
+    await syncLists();
+  }
+
+  /** Checks every list (or only the open one, if the setting is off): a quick check, a full load when changed. */
+  async function syncLists(): Promise<void> {
+    const open = state.source;
+    const ids = state.settings.syncLists ? known.map((l) => l.id) : open.kind === 'list' ? [open.id] : [];
+    if (ids.length === 0) return;
+    const failed: Array<{ title: string; message: string }> = [];
+    set({ listSync: { done: 0, total: ids.length } });
+    try {
+      for (const [i, id] of ids.entries()) {
+        if (!known.some((l) => l.id === id)) continue;
+        try {
+          await exclusive(() => loadList(id, 'check'));
+        } catch (e) {
+          if (isNotFound(e)) dropLists([id]);
+          else failed.push({ title: listTitle(id), message: serializeError(e).message });
+        }
+        set({ listSync: { done: i + 1, total: ids.length } });
+      }
+    } finally {
+      set({ listSync: null });
+    }
+    if (failed.length > 0) set({ notice: `Couldn't sync ${failed.map((f) => f.title).join(', ')}: ${failed[0]!.message}` });
   }
 
   function validateName(name: string, exceptId?: string): string | null {
@@ -1254,6 +1298,8 @@ export function createController(d: ControllerDeps): Controller {
       ]);
       set({ customOrder: order ?? [], history: hist, backups: backs });
       if (cached !== null) applyList(cached);
+      const savedSettings = await d.kv.get<Partial<Settings>>(KEYS.settings);
+      if (savedSettings !== undefined) set({ settings: { ...DEFAULT_SETTINGS, ...savedSettings } });
       if (playlists !== undefined) {
         const [lists, seenBefore, drafts] = await Promise.all([
           d.kv.get<KnownList[]>(KEYS.lists),
@@ -1367,6 +1413,11 @@ export function createController(d: ControllerDeps): Controller {
       if (data === undefined) return { total: known.find((l) => l.id === id)?.count ?? 0, notInWatchLater: 0 };
       const inWl = new Set((state.list?.entries ?? []).map((e) => e.videoId));
       return { total: data.totalCount, notInWatchLater: data.entries.filter((e) => !inWl.has(e.videoId)).length };
+    },
+
+    setSettings(patch) {
+      set({ settings: { ...state.settings, ...patch } });
+      later(() => d.kv.set(KEYS.settings, state.settings));
     },
 
     deleteDraft(id) {

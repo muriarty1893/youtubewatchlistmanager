@@ -72,8 +72,19 @@ account. So they're on every computer with the manager, and in the YouTube app o
   Activity. Lists hold up to 5,000 videos, like Watch Later.
 - Lists made on another computer appear on the next refresh. **Refresh lists** in the ⋯ menu
   next to "My lists" looks through all your playlists again.
+- **Syncing:** Refresh (and coming back to the tab) checks Watch Later **and every list** for
+  changes made elsewhere; the header says "Checking lists 2 of 5" meanwhile. Turn it off in
+  Settings to check only the open list.
+
+### Settings
+
+The gear in the header: sync my lists with Watch Later (on), dragging from Watch Later onto a
+list moves the videos (on), Add to list starts as a move (off), and Grid or List (also remembered
+when you switch in the toolbar).
 
 ### Keyboard
+
+Press `?` (or the keyboard button in the header) to see every shortcut.
 
 | Key | Action |
 |---|---|

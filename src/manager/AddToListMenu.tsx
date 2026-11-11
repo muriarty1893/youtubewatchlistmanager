@@ -40,7 +40,7 @@ export function AddToListMenu({ controller, state, videoIds, opened, onChange, c
     setTicked(new Set());
     setNaming(false);
     setNewName('');
-    setMove(false);
+    setMove(state.settings.moveByDefault);
     setError(null);
   }, [opened]);
 

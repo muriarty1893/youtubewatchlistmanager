@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 import type { HistoryRecord } from '../../src/app/types';
 import { createHistory } from '../../src/history/history';
 import { LIST_GONE } from '../../src/queue/queue';
-import { memoryKV } from '../../src/store/kv';
+import { KEYS, memoryKV } from '../../src/store/kv';
 import { MARKER_TEXT } from '../../src/youtube/playlists';
 import { setupLists } from '../helpers/listController';
 
@@ -24,7 +24,10 @@ test('history.put replaces the record with the same opId, or adds it at the top'
 });
 
 test('adding to a list skips videos already in it and loads it first if needed', async () => {
-  const { c, yt } = setupLists({ wl: ['w1', 'w2'] });
+  // with list sync off, a list isn't loaded until it is needed
+  const kv = memoryKV();
+  await kv.set(KEYS.settings, { syncLists: false });
+  const { c, yt } = setupLists({ wl: ['w1', 'w2'], kv });
   yt.seedList('PL1', 'Podcasts', ['w1'], { marker: true });
   await c.start();
   expect(c.getState().listData.PL1).toBeUndefined();

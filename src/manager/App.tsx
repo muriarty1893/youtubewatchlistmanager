@@ -16,6 +16,8 @@ import { fmt } from './format';
 import { isTypingTarget } from './keyboard';
 import { marksByVideo, removingIds } from './listMarks';
 import { Header } from './Header';
+import { SettingsModal } from './SettingsModal';
+import { ShortcutsModal } from './ShortcutsModal';
 import { ListHeader } from './ListHeader';
 import { DeleteListModal, RenameListModal } from './ListModals';
 import { NoticeToast } from './NoticeToast';
@@ -49,7 +51,9 @@ export function App({ controller, transport, initialRect }: AppProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const entries = controller.visible();
-  const [view, setView] = useState<ViewMode>('grid');
+  const view: ViewMode = state.settings.view;
+  const setView = (v: ViewMode) => controller.setSettings({ view: v });
+  const [panel, setPanel] = useState<'settings' | 'shortcuts' | null>(null);
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [activityOpen, setActivityOpen] = useState(false);
@@ -109,8 +113,9 @@ export function App({ controller, transport, initialRect }: AppProps) {
     requestRemove: requestRemoveSelected,
     requestUndo,
     openAddToList: state.listsEnabled ? () => setAddMenu(true) : undefined,
+    openShortcuts: () => setPanel('shortcuts'),
     searchRef,
-    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null || addMenu,
+    blocked: confirm !== null || activityOpen || selfTest !== null || triage !== null || listDialog !== null || addMenu || panel !== null,
   });
 
   /** a click moves the keyboard focus to that card or row */
@@ -210,7 +215,14 @@ export function App({ controller, transport, initialRect }: AppProps) {
       onPaste={onPaste}
       data-app
     >
-      <Header controller={controller} state={state} onActivity={() => setActivityOpen((o) => !o)} searchRef={searchRef} />
+      <Header
+        controller={controller}
+        state={state}
+        onActivity={() => setActivityOpen((o) => !o)}
+        onSettings={() => setPanel('settings')}
+        onShortcuts={() => setPanel('shortcuts')}
+        searchRef={searchRef}
+      />
       <div className={classes.body}>
         <aside className={classes.sidebar} aria-label="Sidebar">
           <Sidebar controller={controller} state={state} />
@@ -296,6 +308,24 @@ export function App({ controller, transport, initialRect }: AppProps) {
       {transport && (
         <SelfTestModal opened={selfTest !== null} kind={selfTest ?? 'watch-later'} onClose={() => setSelfTest(null)} transport={transport} controller={controller} />
       )}
+      <SettingsModal
+        opened={panel === 'settings'}
+        onClose={() => {
+          setPanel(null);
+          rootRef.current?.focus();
+        }}
+        controller={controller}
+        state={state}
+        onShortcuts={() => setPanel('shortcuts')}
+      />
+      <ShortcutsModal
+        opened={panel === 'shortcuts'}
+        onClose={() => {
+          setPanel(null);
+          rootRef.current?.focus();
+        }}
+        lists={state.listsEnabled}
+      />
       <RenameListModal
         opened={listDialog === 'rename' && (openList !== undefined || openDraft !== undefined)}
         current={openList?.title ?? openDraft?.name ?? ''}

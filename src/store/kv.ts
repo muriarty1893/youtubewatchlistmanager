@@ -22,6 +22,8 @@ export const KEYS = {
   playlistsSeen: 'wlm.playlistsSeen',
   /** lists named here but not created on YouTube yet (no videos) */
   listDrafts: 'wlm.listDrafts',
+  /** the user's settings */
+  settings: 'wlm.settings',
 } as const;
 
 /** Where a list's own copy of its videos is kept. */

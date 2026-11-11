@@ -1,5 +1,5 @@
 import { ActionIcon, Badge, Button, Kbd, Progress, Text, TextInput, ThemeIcon, Tooltip } from '@mantine/core';
-import { IconActivity, IconListDetails, IconRefresh, IconSearch } from '@tabler/icons-react';
+import { IconActivity, IconKeyboard, IconListDetails, IconRefresh, IconSearch, IconSettings } from '@tabler/icons-react';
 import type { RefObject } from 'react';
 import { WL_CAP, type AppState, type Controller } from '../app/controller';
 import { fmt, syncedAgo } from './format';
@@ -10,6 +10,8 @@ export interface HeaderProps {
   controller: Controller;
   state: AppState;
   onActivity: () => void;
+  onSettings: () => void;
+  onShortcuts: () => void;
   searchRef: RefObject<HTMLInputElement | null>;
 }
 
@@ -30,8 +32,10 @@ function SyncStatus({ controller, state }: { controller: Controller; state: AppS
   const now = useNow();
   const { phase, loaded, total, error } = state.sync;
   let text: string;
+  const lists = state.listSync;
   if (phase === 'loading') text = `Loading ${fmt(loaded)} of ${fmt(total)}`;
   else if (phase === 'error') text = "Couldn't sync";
+  else if (lists !== null) text = `Checking lists ${fmt(Math.min(lists.done + 1, lists.total))} of ${fmt(lists.total)}`;
   else text = state.list ? syncedAgo(state.list.syncedAt, now) : '';
   return (
     <div className={classes.sync}>
@@ -48,7 +52,7 @@ function SyncStatus({ controller, state }: { controller: Controller; state: AppS
   );
 }
 
-export function Header({ controller, state, onActivity, searchRef }: HeaderProps) {
+export function Header({ controller, state, onActivity, onSettings, onShortcuts, searchRef }: HeaderProps) {
   const attention = state.operations.filter((o) => o.status === 'failed' || o.status === 'partial' || o.status === 'paused').length;
   return (
     <header className={classes.header}>
@@ -71,6 +75,16 @@ export function Header({ controller, state, onActivity, searchRef }: HeaderProps
       <div className={classes.spacer} />
       {state.list !== null ? <CapacityMeter total={state.list.totalCount} /> : <div className={classes.meter} />}
       <SyncStatus controller={controller} state={state} />
+      <Tooltip label="Keyboard shortcuts (?)">
+        <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Keyboard shortcuts" onClick={onShortcuts}>
+          <IconKeyboard size={18} />
+        </ActionIcon>
+      </Tooltip>
+      <Tooltip label="Settings">
+        <ActionIcon variant="subtle" color="gray" size="lg" aria-label="Settings" onClick={onSettings}>
+          <IconSettings size={18} />
+        </ActionIcon>
+      </Tooltip>
       <Button
         variant="default"
         leftSection={<IconActivity size={16} />}

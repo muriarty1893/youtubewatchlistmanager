@@ -16,6 +16,8 @@ export interface ShortcutArgs {
   requestUndo: (opId?: string) => void;
   /** opens the Add to list menu for the selection (absent: lists are off) */
   openAddToList?: (() => void) | undefined;
+  /** opens the keyboard shortcuts panel */
+  openShortcuts?: (() => void) | undefined;
   searchRef: RefObject<HTMLInputElement | null>;
   /** a dialog, triage or the drawer is open */
   blocked: boolean;
@@ -82,6 +84,12 @@ export function useShortcuts(a: ShortcutArgs) {
       case '/':
         e.preventDefault();
         a.searchRef.current?.focus();
+        break;
+      case '?':
+        if (a.openShortcuts) {
+          e.preventDefault();
+          a.openShortcuts();
+        }
         break;
       case 'l':
         if (a.openAddToList && a.state.selection.ids.size > 0) {
