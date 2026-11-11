@@ -64,6 +64,7 @@ export interface ListOpRequest {
   previousTitle?: string;
   moves?: ListMove[];
   dependsOn?: string[];
+  thenAddToList?: string;
   items?: OpItem[];
   undoOf?: string;
 }
@@ -618,6 +619,7 @@ export function createQueue(d: QueueDeps): Queue {
       if (r.previousTitle !== undefined) extra.previousTitle = r.previousTitle;
       if (r.moves !== undefined) extra.moves = r.moves.map((m) => ({ ...m }));
       if (r.dependsOn !== undefined) extra.dependsOn = [...r.dependsOn];
+      if (r.thenAddToList !== undefined) extra.thenAddToList = r.thenAddToList;
       const items = (r.items ?? []).map((i) => ({ ...i, state: 'queued' as const }));
       return enqueue(r.kind, items, r.label, r.undoOf, extra);
     },

@@ -31,6 +31,12 @@ export function createHistory(kv: KV) {
       if (i >= 0) records[i] = r;
       await kv.set(KEYS.history, i >= 0 ? records : [r, ...records].slice(0, MAX_HISTORY));
     },
+    /** Removes these records (a move's list adds, once the move's own record covers them). */
+    async drop(opIds: string[]): Promise<void> {
+      const gone = new Set(opIds);
+      const records = await list();
+      if (records.some((r) => gone.has(r.opId))) await kv.set(KEYS.history, records.filter((r) => !gone.has(r.opId)));
+    },
     async markUndone(opId: string): Promise<void> {
       await kv.set(
         KEYS.history,

@@ -109,6 +109,10 @@ export interface Controller {
   /** Backs the list up, then deletes the playlist on YouTube. */
   deleteList(id: string): void;
   deleteImpact(id: string): { total: number; notInWatchLater: number };
+  /** Adds videos back to Watch Later (from a list), with the 5,000 check. */
+  addBack(videoIds: string[]): AddResult;
+  /** Reorders a list on YouTube: the entries go to the top, the bottom, or before another entry. */
+  moveInList(listId: string, entryIds: string[], to: 'top' | 'bottom' | { before: string }): void;
   start(): Promise<void>;
   refresh(force?: boolean): Promise<void>;
   refreshIfStale(maxAgeMs?: number): Promise<void>;
@@ -197,6 +201,10 @@ export function createController(d: ControllerDeps): Controller {
   const groupOf = new Map<string, string>();
   /** list removals: the list's entry order when they were asked for (undo puts videos back there) */
   const orderBeforeOf = new Map<string, string[]>();
+  /** moves out of Watch Later: the removal → the list adds it waited for */
+  const moveOf = new Map<string, { adds: string[]; where: string }>();
+  /** list reorders: the order before and what moved (for their history record) */
+  const reorderOf = new Map<string, { before: string[]; moved: HistoryItem[] }>();
 
   // Full list loads and queue batches never interleave: both run inside this section.
   let lockTail: Promise<unknown> = Promise.resolve();
@@ -663,7 +671,75 @@ export function createController(d: ControllerDeps): Controller {
   }
 
   async function finishedReorder(op: Operation): Promise<void> {
-    if (op.status !== 'done') set({ notice: `Couldn't reorder ${listTitle(op.playlistId!)}: ${op.error?.message ?? 'not confirmed by YouTube'}`, noticeOpId: op.id });
+    const pid = op.playlistId!;
+    if (op.status !== 'done') {
+      set({ notice: `Couldn't reorder ${listTitle(pid)}: ${op.error?.message ?? 'not confirmed by YouTube'}`, noticeOpId: op.id });
+      return;
+    }
+    const info = reorderOf.get(op.id);
+    if (op.undoOf !== null) await history.markUndone(op.undoOf);
+    else if (info !== undefined) {
+      await history.put({
+        opId: op.id,
+        kind: 'list-reorder',
+        at: d.now(),
+        label: op.label,
+        items: info.moved,
+        orderBefore: info.before,
+        undone: false,
+        list: { playlistId: pid, title: listTitle(pid) },
+      });
+    }
+  }
+
+  /** Moves that turn a list's order into `target`, moving only the entries in `moved`. */
+  function movesTo(target: string[], moved: Set<string>): ListMove[] {
+    const firstFixed = target.find((id) => !moved.has(id));
+    const moves: ListMove[] = [];
+    target.forEach((id, i) => {
+      if (!moved.has(id)) return;
+      if (i > 0) moves.push({ entryId: id, after: target[i - 1]! });
+      else if (firstFixed !== undefined) moves.push({ entryId: id, before: firstFixed });
+    });
+    return moves;
+  }
+
+  /** Queues a list reorder; recorded for undo unless it is an undo itself. */
+  function reorderList(listId: string, target: string[], moved: Set<string>, label: string, undoOf?: string): boolean {
+    const data = state.listData[listId];
+    if (data === undefined) return false;
+    const current = data.entries.map((e) => e.entryId);
+    if (current.length === target.length && current.every((id, i) => id === target[i])) return false;
+    const moves = movesTo(target, moved);
+    if (moves.length === 0) return false;
+    const op = queue.enqueueList({ kind: 'reorder-list', label, playlistId: listId, moves, ...(undoOf !== undefined ? { undoOf } : {}) });
+    const byId = new Map(data.entries.map((e) => [e.entryId, e]));
+    reorderOf.set(op.id, {
+      before: current,
+      moved: current.filter((id) => moved.has(id)).map((id) => ({ videoId: byId.get(id)!.videoId, entryId: id, title: byId.get(id)!.title, customIndex: null })),
+    });
+    return true;
+  }
+
+  /** Adds to Watch Later with the 5,000 check; videos already there (or on their way) are left. */
+  function addVideoIds(ids: string[], notYouTube: string[], label: (n: number) => string, extra: { thenAddToList?: string } = {}): AddResult {
+    const present = new Set(state.list?.entries.map((e) => e.videoId) ?? []);
+    for (const op of state.operations) {
+      if (op.kind === 'add' && onWatchLater(op) && (op.status === 'queued' || op.status === 'running')) for (const i of op.items) present.add(i.videoId);
+    }
+    const queued = ids.filter((id) => !present.has(id));
+    const alreadyPresent = ids.filter((id) => present.has(id));
+    const overCapacity = state.list !== null && projectedCount() + queued.length > WL_CAP;
+    if (overCapacity) return { queued: [], alreadyPresent, notYouTube, overCapacity };
+    if (queued.length > 0) {
+      queue.enqueueList({
+        kind: 'add',
+        label: label(queued.length),
+        items: queued.map((videoId) => ({ videoId, entryId: null, title: detailsFor(videoId)?.title ?? videoId, state: 'queued' })),
+        ...extra,
+      });
+    }
+    return { queued, alreadyPresent, notYouTube, overCapacity };
   }
 
   /** Backs the list up (loading it if needed), then queues its deletion. */
@@ -754,6 +830,50 @@ export function createController(d: ControllerDeps): Controller {
         createWithDraft(rec.list!.title, items, null, rec.opId);
         return;
       }
+      case 'list-reorder': {
+        if (data === undefined) return nothing();
+        const before = rec.orderBefore ?? [];
+        const moved = new Set(rec.items.map((i) => i.entryId).filter((id): id is string => id !== null));
+        const target = data.entries.map((e) => e.entryId).filter((id) => !moved.has(id));
+        for (const m of before) {
+          if (!moved.has(m) || !data.entries.some((e) => e.entryId === m)) continue;
+          const prev = before.slice(0, before.indexOf(m)).reverse().find((x) => target.includes(x));
+          target.splice(prev === undefined ? 0 : target.indexOf(prev) + 1, 0, m);
+        }
+        if (!reorderList(pid, target, moved, `Undo: reorder ${title}`, rec.opId)) return nothing();
+        undoing.add(rec.opId);
+        return;
+      }
+      case 'move': {
+        // back to Watch Later first; the list entries are removed only once that is done
+        const inWl = new Set((state.list?.entries ?? []).map((e) => e.videoId));
+        const toAdd = rec.items.filter((i) => !inWl.has(i.videoId));
+        if (projectedCount() + toAdd.length > WL_CAP) {
+          set({ notice: `Undo would take Watch Later over ${num(WL_CAP)} videos — nothing re-added.` });
+          return;
+        }
+        undoing.add(rec.opId);
+        const back =
+          toAdd.length > 0
+            ? queue.enqueueAdd(toAdd.map((i) => ({ videoId: i.videoId, title: i.title })), `Undo: re-add ${plural(toAdd.length, 'video')}`, rec.opId)
+            : null;
+        for (const a of rec.list!.added ?? []) {
+          const entries = state.listData[a.playlistId]?.entries ?? [];
+          const items: OpItem[] = a.entryIds.map((entryId) => {
+            const e = entries.find((x) => x.entryId === entryId);
+            return { videoId: e?.videoId ?? '', entryId, title: e?.title ?? '', state: 'queued' };
+          });
+          queue.enqueueList({
+            kind: 'remove',
+            label: `Undo: remove ${plural(items.length, 'video')} from ${listTitle(a.playlistId)}`,
+            playlistId: a.playlistId,
+            items,
+            undoOf: rec.opId,
+            ...(back !== null ? { dependsOn: [back.id] } : {}),
+          });
+        }
+        return;
+      }
       default:
         return;
     }
@@ -772,7 +892,10 @@ export function createController(d: ControllerDeps): Controller {
       };
       // Only what this removal did can be undone: videos already gone were removed elsewhere.
       const removed = op.items.filter((i) => i.state === 'confirmed');
-      if (op.undoOf === null && removed.length > 0) {
+      const move = moveOf.get(op.id);
+      if (op.undoOf === null && removed.length > 0 && move !== undefined) {
+        await recordMove(op, removed, move.adds);
+      } else if (op.undoOf === null && removed.length > 0) {
         await history.record({
           opId: op.id,
           kind: 'remove',
@@ -786,7 +909,37 @@ export function createController(d: ControllerDeps): Controller {
       await saveList(list);
     }
     if (op.undoOf !== null && op.status === 'done') await history.markUndone(op.undoOf);
-    set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: removed' : 'Removed', 'already gone'), noticeOpId: op.id });
+    const move = moveOf.get(op.id);
+    let notice = outcomeMessage(op, op.undoOf !== null ? 'Undo: removed' : 'Removed', 'already gone');
+    if (op.error?.details?.dependency === true) notice = op.error.message;
+    else if (move !== undefined) notice = outcomeMessage(op, 'Moved', 'already gone from Watch Later', `to ${move.where}`);
+    set({ notice, noticeOpId: op.id });
+  }
+
+  /** One record for a whole move: the Watch Later removals, and what was added to which lists. */
+  async function recordMove(op: Operation, removed: OpItem[], adds: string[]): Promise<void> {
+    const ops = queue.operations();
+    const added: Array<{ playlistId: string; entryIds: string[] }> = [];
+    for (const id of adds) {
+      const a = ops.find((o) => o.id === id);
+      const playlistId = a?.kind === 'create-list' ? a.createdPlaylistId : a?.playlistId;
+      if (a === undefined || playlistId === undefined) continue;
+      const entryIds = a.items.filter((i) => i.state === 'confirmed' && i.entryId !== null).map((i) => i.entryId!);
+      if (entryIds.length > 0) added.push({ playlistId, entryIds });
+    }
+    // the move's own record replaces those of its list adds
+    await history.drop(adds);
+    const first = added[0]?.playlistId ?? '';
+    await history.put({
+      opId: op.id,
+      kind: 'move',
+      at: d.now(),
+      label: op.label,
+      items: removed.map((i) => ({ videoId: i.videoId, entryId: i.entryId, title: i.title, customIndex: i.customIndex ?? null })),
+      orderBefore: null,
+      undone: false,
+      list: { playlistId: first, title: first === '' ? '' : listTitle(first), added },
+    });
   }
 
   /** New videos land at the top: one first-page read brings their details in. Runs exclusively. */
@@ -851,6 +1004,12 @@ export function createController(d: ControllerDeps): Controller {
       });
     }
     set({ notice: outcomeMessage(op, op.undoOf !== null ? 'Undo: restored' : 'Added', 'already in Watch Later'), noticeOpId: op.id });
+    // pasted while a list was open: the videos go to that list too
+    const listId = op.thenAddToList;
+    if (listId !== undefined && done.length > 0 && known.some((l) => l.id === listId)) {
+      const r = await addToLists([...doneIds], [{ listId }]);
+      if ('error' in r) set({ notice: r.error });
+    }
   }
 
   /** Watch Later rows keep their identity while their entry does. */
@@ -939,6 +1098,85 @@ export function createController(d: ControllerDeps): Controller {
     return state.history.find((r) => !r.undone && r.at >= sessionStart && !undoing.has(r.opId)) ?? null;
   }
 
+  async function addToLists(
+    videoIds: string[],
+    targets: ListTarget[],
+    opts: { removeFromWatchLater?: boolean; group?: string } = {},
+  ): Promise<{ queued: number } | { error: string }> {
+    const ids = [...new Set(videoIds)];
+    if (playlists === undefined || ids.length === 0) return { queued: 0 };
+    const titleOf = (v: string) => detailsFor(v)?.title ?? v;
+    const itemsFor = (vs: string[]): OpItem[] => vs.map((v) => ({ videoId: v, entryId: null, title: titleOf(v), state: 'queued' }));
+
+    // check everything before anything is queued
+    const plans: Array<{ kind: 'list'; id: string; title: string; add: string[] } | { kind: 'create'; name: string; draftId: string | null }> = [];
+    for (const t of targets) {
+      if ('listId' in t) {
+        const l = known.find((x) => x.id === t.listId);
+        if (l === undefined) return { error: 'That list is gone.' };
+        let data = state.listData[l.id];
+        if (data === undefined) {
+          try {
+            data = await exclusive(() => loadList(l.id, 'check'));
+          } catch (e) {
+            return { error: isNotFound(e) ? `${l.title}: This list no longer exists on YouTube` : `Couldn't load ${l.title}: ${serializeError(e).message}` };
+          }
+        }
+        const inList = new Set(data.entries.map((e) => e.videoId));
+        const waiting = pendingAdds(l.id);
+        const add = ids.filter((v) => !inList.has(v) && !waiting.has(v));
+        if (data.totalCount + waiting.size + add.length > LIST_CAP) return { error: `${l.title} would pass YouTube's ${num(LIST_CAP)}-video limit` };
+        plans.push({ kind: 'list', id: l.id, title: l.title, add });
+      } else if ('draftId' in t) {
+        const draft = state.drafts.find((x) => x.id === t.draftId && x.creatingOpId === undefined);
+        if (draft === undefined) return { error: 'That list is gone.' };
+        plans.push({ kind: 'create', name: draft.name, draftId: draft.id });
+      } else {
+        const error = validateName(t.newName);
+        if (error !== null) return { error };
+        plans.push({ kind: 'create', name: t.newName.trim(), draftId: null });
+      }
+      if (ids.length > LIST_CAP) return { error: `That would pass YouTube's ${num(LIST_CAP)}-video limit` };
+    }
+
+    let queued = 0;
+    const adds: string[] = [];
+    for (const p of plans) {
+      if (p.kind === 'create') {
+        adds.push(createWithDraft(p.name, itemsFor(ids), p.draftId).id);
+        queued += ids.length;
+      } else if (p.add.length > 0) {
+        const op = queue.enqueueList({ kind: 'add', label: `Add ${plural(p.add.length, 'video')} to ${p.title}`, playlistId: p.id, items: itemsFor(p.add) });
+        if (opts.group !== undefined) groupOf.set(op.id, opts.group);
+        adds.push(op.id);
+        queued += p.add.length;
+      }
+    }
+    if (opts.removeFromWatchLater === true && state.list !== null) {
+      // a move: removed from Watch Later only once every list add is done
+      const wanted = new Set(ids);
+      const entries = state.list.entries.filter((e) => wanted.has(e.videoId) && !state.pendingRemoval.has(e.entryId));
+      if (entries.length > 0) {
+        const where = plans.length === 1 ? (plans[0]!.kind === 'list' ? plans[0]!.title : plans[0]!.name) : `${plans.length} lists`;
+        const op = queue.enqueueList({
+          kind: 'remove',
+          label: `Move ${plural(entries.length, 'video')} to ${where}`,
+          items: entries.map((e) => {
+            const idx = state.customOrder.indexOf(e.videoId);
+            return { videoId: e.videoId, entryId: e.entryId, title: e.title, state: 'queued', customIndex: idx === -1 ? null : idx };
+          }),
+          dependsOn: adds,
+        });
+        moveOf.set(op.id, { adds, where });
+        const taken = new Set(entries.map((e) => e.entryId));
+        set({ selection: { ids: new Set([...state.selection.ids].filter((id) => !taken.has(id))), anchor: state.selection.anchor } });
+        return { queued };
+      }
+    }
+    if (queued === 0) set({ notice: 'Already in that list' });
+    return { queued };
+  }
+
   return {
     getState: () => state,
     subscribe(fn) {
@@ -1023,57 +1261,7 @@ export function createController(d: ControllerDeps): Controller {
       return null;
     },
 
-    async addToLists(videoIds, targets, opts = {}) {
-      const ids = [...new Set(videoIds)];
-      if (playlists === undefined || ids.length === 0) return { queued: 0 };
-      const titleOf = (v: string) => detailsFor(v)?.title ?? v;
-      const itemsFor = (vs: string[]): OpItem[] => vs.map((v) => ({ videoId: v, entryId: null, title: titleOf(v), state: 'queued' }));
-
-      // check everything before anything is queued
-      const plans: Array<{ kind: 'list'; id: string; title: string; add: string[] } | { kind: 'create'; name: string; draftId: string | null }> = [];
-      for (const t of targets) {
-        if ('listId' in t) {
-          const l = known.find((x) => x.id === t.listId);
-          if (l === undefined) return { error: 'That list is gone.' };
-          let data = state.listData[l.id];
-          if (data === undefined) {
-            try {
-              data = await exclusive(() => loadList(l.id, 'check'));
-            } catch (e) {
-              return { error: isNotFound(e) ? `${l.title}: This list no longer exists on YouTube` : `Couldn't load ${l.title}: ${serializeError(e).message}` };
-            }
-          }
-          const inList = new Set(data.entries.map((e) => e.videoId));
-          const waiting = pendingAdds(l.id);
-          const add = ids.filter((v) => !inList.has(v) && !waiting.has(v));
-          if (data.totalCount + waiting.size + add.length > LIST_CAP) return { error: `${l.title} would pass YouTube's ${num(LIST_CAP)}-video limit` };
-          plans.push({ kind: 'list', id: l.id, title: l.title, add });
-        } else if ('draftId' in t) {
-          const draft = state.drafts.find((x) => x.id === t.draftId && x.creatingOpId === undefined);
-          if (draft === undefined) return { error: 'That list is gone.' };
-          plans.push({ kind: 'create', name: draft.name, draftId: draft.id });
-        } else {
-          const error = validateName(t.newName);
-          if (error !== null) return { error };
-          plans.push({ kind: 'create', name: t.newName.trim(), draftId: null });
-        }
-        if (ids.length > LIST_CAP) return { error: `That would pass YouTube's ${num(LIST_CAP)}-video limit` };
-      }
-
-      let queued = 0;
-      for (const p of plans) {
-        if (p.kind === 'create') {
-          createWithDraft(p.name, itemsFor(ids), p.draftId);
-          queued += ids.length;
-        } else if (p.add.length > 0) {
-          const op = queue.enqueueList({ kind: 'add', label: `Add ${plural(p.add.length, 'video')} to ${p.title}`, playlistId: p.id, items: itemsFor(p.add) });
-          if (opts.group !== undefined) groupOf.set(op.id, opts.group);
-          queued += p.add.length;
-        }
-      }
-      if (queued === 0) set({ notice: 'Already in that list' });
-      return { queued };
-    },
+    addToLists,
 
     removeFromList(listId, entryIds, opts = {}) {
       const data = state.listData[listId];
@@ -1165,18 +1353,43 @@ export function createController(d: ControllerDeps): Controller {
 
     addFromText(text) {
       const { ids, notYouTube } = extractVideoIds(text);
-      const present = new Set(state.list?.entries.map((e) => e.videoId) ?? []);
-      for (const op of state.operations) {
-        if (op.kind === 'add' && onWatchLater(op) && (op.status === 'queued' || op.status === 'running')) for (const i of op.items) present.add(i.videoId);
+      const src = state.source;
+      const listId = src.kind === 'list' && known.some((l) => l.id === src.id) ? src.id : undefined;
+      const r = addVideoIds(ids, notYouTube, (n) => `Add ${plural(n, 'video')}`, listId !== undefined ? { thenAddToList: listId } : {});
+      // with a list open, videos already in Watch Later go straight to the list
+      if (listId !== undefined && r.alreadyPresent.length > 0) {
+        later(async () => {
+          const added = await addToLists(r.alreadyPresent, [{ listId }]);
+          if ('error' in added) set({ notice: added.error });
+        });
       }
-      const queued = ids.filter((id) => !present.has(id));
-      const alreadyPresent = ids.filter((id) => present.has(id));
-      const overCapacity = state.list !== null && projectedCount() + queued.length > WL_CAP;
-      if (overCapacity) return { queued: [], alreadyPresent, notYouTube, overCapacity };
-      if (queued.length > 0) {
-        queue.enqueueAdd(queued.map((videoId) => ({ videoId, title: videoId })), `Add ${plural(queued.length, 'video')}`);
+      return r;
+    },
+
+    addBack(videoIds) {
+      const r = addVideoIds([...new Set(videoIds)], [], (n) => `Add back ${plural(n, 'video')}`);
+      if (r.overCapacity) set({ notice: `Watch Later would pass ${num(WL_CAP)} videos — nothing added.` });
+      return r;
+    },
+
+    moveInList(listId, entryIds, to) {
+      const data = state.listData[listId];
+      const l = known.find((x) => x.id === listId);
+      if (data === undefined || l === undefined) return;
+      const current = data.entries.map((e) => e.entryId);
+      const moved = new Set(entryIds.filter((id) => current.includes(id)));
+      if (moved.size === 0) return;
+      const rest = current.filter((id) => !moved.has(id));
+      const block = current.filter((id) => moved.has(id));
+      let target: string[];
+      if (to === 'top') target = [...block, ...rest];
+      else if (to === 'bottom') target = [...rest, ...block];
+      else {
+        const at = rest.indexOf(to.before);
+        if (at === -1) return;
+        target = [...rest.slice(0, at), ...block, ...rest.slice(at)];
       }
-      return { queued, alreadyPresent, notYouTube, overCapacity };
+      reorderList(listId, target, moved, `Reorder ${l.title}`);
     },
 
     undoTarget,
@@ -1200,7 +1413,7 @@ export function createController(d: ControllerDeps): Controller {
           await history.markUndone(rec.opId);
           set({ history: await history.list(), notice: 'Nothing to undo — already back' });
         });
-      if (rec.list !== undefined && rec.kind.startsWith('list-')) {
+      if (rec.list !== undefined && (rec.kind === 'move' || rec.kind.startsWith('list-'))) {
         undoList(rec, nothing);
         return;
       }

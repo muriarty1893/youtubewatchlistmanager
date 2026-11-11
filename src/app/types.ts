@@ -45,6 +45,8 @@ export interface Operation {
   dependsOn?: string[];
   /** create-list: the new playlist, once YouTube created it */
   createdPlaylistId?: string;
+  /** a Watch Later add pasted while a list was open: its videos then go to that list too */
+  thenAddToList?: string;
 }
 
 /** One of the user's lists: a playlist made here, recognized by its marker. */
