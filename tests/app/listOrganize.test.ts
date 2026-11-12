@@ -209,3 +209,16 @@ test('a failed archive add leaves the video in its lists', async () => {
   expect(ids(yt, 'PL2')).toEqual(['w1']);
   expect(ids(yt, 'WL')).toEqual(['w1']);
 });
+
+test('two videos marked watched quickly both reach a Watched list that is still being made', async () => {
+  const yt = new FakeYouTube(['w1', 'w2', 'w3']);
+  const { c } = setupLists({ yt });
+  await c.start();
+  c.markWatched(['w1']);
+  c.markWatched(['w2']);
+  await c.idle();
+  const watched = c.getState().lists.filter((l) => l.title === 'Watched');
+  expect(watched).toHaveLength(1);
+  expect(ids(yt, watched[0]!.id).sort()).toEqual(['w1', 'w2']);
+  expect(ids(yt, 'WL')).toEqual(['w3']);
+});

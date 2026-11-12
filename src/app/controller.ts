@@ -1706,26 +1706,29 @@ export function createController(d: ControllerDeps): Controller {
     return op;
   }
 
-  /** Where watched videos go: the chosen list, a list named Watched, or a new one. */
-  async function archiveTarget(): Promise<ListTarget | null> {
+  /** Where watched videos go: the chosen list, a list named Watched, or a new one ('wait': it is being made). */
+  function archiveTarget(): ListTarget | 'wait' {
     const chosen = state.settings.archiveListId;
     if (chosen !== null && known.some((l) => l.id === chosen)) return { listId: chosen };
     const key = ARCHIVE_NAME.toLocaleLowerCase('tr');
-    const named = () => known.find((l) => l.title.toLocaleLowerCase('tr') === key);
-    const draft = () => state.drafts.find((x) => x.name.toLocaleLowerCase('tr') === key);
-    // the Watched list is being made: wait for YouTube to finish it
-    if (named() === undefined && draft()?.creatingOpId !== undefined) await queue.idle();
-    const list = named();
+    const list = known.find((l) => l.title.toLocaleLowerCase('tr') === key);
     if (list !== undefined) return { listId: list.id };
-    const d0 = draft();
-    if (d0 !== undefined) return d0.creatingOpId === undefined ? { draftId: d0.id } : null;
+    const draft = state.drafts.find((x) => x.name.toLocaleLowerCase('tr') === key);
+    if (draft !== undefined) return draft.creatingOpId === undefined ? { draftId: draft.id } : 'wait';
     return { newName: ARCHIVE_NAME };
   }
 
   /** Watched videos move to the archive list, out of Watch Later and every other list. */
-  async function archive(videoIds: string[]): Promise<void> {
-    const target = await archiveTarget();
-    if (target === null) {
+  async function archive(videoIds: string[], retried = false): Promise<void> {
+    const target = archiveTarget();
+    if (target === 'wait' && !retried) {
+      // the Watched list is being made: once YouTube is done, its bookkeeping (queued meanwhile,
+      // so ahead of this) makes it a list; then try again
+      await queue.idle();
+      later(() => archive(videoIds, true));
+      return;
+    }
+    if (target === 'wait') {
       set({ notice: `Couldn't archive: the ${ARCHIVE_NAME} list isn't made yet (see Activity)` });
       return;
     }

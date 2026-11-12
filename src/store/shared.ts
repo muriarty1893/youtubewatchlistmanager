@@ -46,11 +46,31 @@ export async function getShared<T>(kv: KV, key: SharedKey): Promise<T | undefine
   }
 }
 
+/** Chrome measures an item as its key plus its value's JSON, in UTF-8 bytes. */
+const itemBytes = (part: string) => new TextEncoder().encode(JSON.stringify(part)).length;
+
+/**
+ * `text` in parts that each fit in a synced item: at most CHUNK characters, fewer when quotes,
+ * accents or other scripts make them bigger, and never splitting an emoji (half of one is lost).
+ */
+export function chunkText(text: string): string[] {
+  const parts: string[] = [];
+  let i = 0;
+  while (i < text.length || parts.length === 0) {
+    let end = Math.min(i + CHUNK, text.length);
+    while (end > i + 1 && itemBytes(text.slice(i, end)) > CHUNK) end = i + Math.floor((end - i) * 0.8);
+    const code = text.charCodeAt(end - 1);
+    if (end < text.length && end - i > 1 && code >= 0xd800 && code <= 0xdbff) end--;
+    parts.push(text.slice(i, end));
+    i = end;
+  }
+  return parts;
+}
+
 export async function setShared(kv: KV, key: SharedKey, value: unknown): Promise<void> {
-  const text = JSON.stringify(value);
   const items: Record<string, unknown> = {};
   let n = 0;
-  for (let i = 0; i < text.length || n === 0; i += CHUNK) items[`${key}.${n++}`] = text.slice(i, i + CHUNK);
+  for (const part of chunkText(JSON.stringify(value))) items[`${key}.${n++}`] = part;
   // the count last, so a reader never sees a new count with old parts
   await kv.setMany(items);
   await kv.set(`${key}.n`, n);
