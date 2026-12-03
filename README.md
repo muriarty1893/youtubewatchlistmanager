@@ -1,5 +1,10 @@
 # Watch Later Manager
 
+[![CI](https://github.com/muriarty1893/youtubewatchlistmanager/actions/workflows/ci.yml/badge.svg)](https://github.com/muriarty1893/youtubewatchlistmanager/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2e7d4f.svg)](LICENSE)
+![Chrome extension (MV3)](https://img.shields.io/badge/Chrome-MV3-4285f4?logo=googlechrome&logoColor=white)
+![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?logo=typescript&logoColor=white)
+
 A browser extension that gives your YouTube **Watch Later** a real manager: see all of it at once,
 find things, clean it up in bulk and sort videos into your own lists. It works on your actual
 Watch Later through the YouTube login you already have, and every change it makes is confirmed
@@ -81,3 +86,51 @@ panel shows each change's progress, any errors with Retry, the undo history and 
 - It only runs in the one tab it opens. Your other YouTube tabs never get any of its code.
 - Your own order and bookmarks live in the extension. Watch Later's order on YouTube is never
   changed.
+
+## Install
+
+The extension isn't in the Chrome Web Store yet, so you build it and load it yourself:
+
+```bash
+git clone https://github.com/muriarty1893/youtubewatchlistmanager.git
+cd youtubewatchlistmanager
+npm ci
+npm run build
+```
+
+Then open `chrome://extensions`, turn on **Developer mode**, choose **Load unpacked** and pick the
+`.output/chrome-mv3` folder. Click the extension's toolbar button to open the manager. The manifest has a
+fixed key, so the extension gets the same ID on every computer and Chrome sync can share its data.
+
+## Development
+
+```bash
+npm run dev            # starts WXT and opens a browser with the extension loaded
+npm test               # Vitest
+npm run typecheck      # tsc --noEmit
+npm run preview:build  # the manager UI against fake data (src/dev/), no YouTube account needed
+```
+
+| Folder | What's in it |
+|---|---|
+| `entrypoints/` | the extension's entry points: background worker, content scripts, the manager app page |
+| `src/bridge/`, `src/host/` | messaging between the manager page and the YouTube tab it runs over |
+| `src/manager/` | the React UI (Mantine) |
+| `src/lists/`, `src/history/`, `src/links/` | list discovery, undo history, link parsing |
+| `src/dev/` | fake Watch Later and YouTube data for tests and previews |
+| `docs/` | design specs, implementation plans and screenshots |
+
+## Privacy
+
+There is no server. The extension talks only to youtube.com, with the session you're already signed in
+with. Settings, notes, tags and backups stay in the browser's extension storage (synced through your
+browser profile if you have sync on).
+
+## Contributing
+
+Bug reports and pull requests are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md) first.
+
+## License
+
+[MIT](LICENSE). Not affiliated with YouTube or Google.
+
