@@ -6,6 +6,7 @@ import { IconCheck, IconFolderPlus, IconFolderShare, IconTrash } from '@tabler/i
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { formatDuration, thumbFor } from '../manager/format';
+import { CardSheet, type Action } from './CardSheet';
 import type { PhoneVideo } from '../phonelink/protocol';
 
 export type QuickAction = 'watched' | 'pick' | 'remove';
@@ -20,7 +21,12 @@ export interface VideoGridProps {
   inList: boolean;
   canWrite: boolean;
   playing: string | null;
+  /** a tap on the title (or anywhere but the thumbnail): fill the card with its actions */
   onOpen(v: PhoneVideo): void;
+  /** the card showing its actions, by entry id */
+  expanded: string | null;
+  onAction(v: PhoneVideo, a: Action): void;
+  onCloseSheet(): void;
   onPlay(v: PhoneVideo): void;
   onQuick(v: PhoneVideo, a: QuickAction): void;
   onLongPress(v: PhoneVideo): void;
@@ -74,7 +80,7 @@ export function VideoGrid(p: VideoGridProps) {
 
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> | null; long: boolean } | null>(null);
   const down = (v: PhoneVideo) => (e: PointerEvent) => {
-    if ((e.target as Element).closest?.('button')) return;
+    if ((e.target as Element).closest?.('button, .p-sheet')) return;
     const timer = setTimeout(() => {
       if (press.current) {
         press.current.long = true;
@@ -124,7 +130,7 @@ export function VideoGrid(p: VideoGridProps) {
                 <div
                   key={v.entryId}
                   data-row={v.videoId}
-                  className={'p-vcard' + (selected ? ' p-selected' : '')}
+                  className={'p-vcard' + (selected ? ' p-selected' : '') + (p.expanded === v.entryId ? ' p-open' : '')}
                   style={{ width: cardW }}
                   onPointerDown={down(v)}
                   onPointerMove={move}
@@ -148,6 +154,9 @@ export function VideoGrid(p: VideoGridProps) {
                     {meta}
                     {p.pendingIds.has(v.videoId) && <span className="p-pending">Changing…</span>}
                   </div>
+                  {p.expanded === v.entryId && p.selection === null && (
+                    <CardSheet video={v} watched={watched} inList={p.inList} canWrite={p.canWrite} onAction={(a) => p.onAction(v, a)} onClose={p.onCloseSheet} />
+                  )}
                   {p.selection === null && (
                     <div className="p-qbar">
                       <button type="button" className={'p-qbtn' + (watched ? ' p-qon' : '')} aria-label={watched ? 'Mark unwatched' : 'Mark watched'} disabled={!p.canWrite} onClick={() => p.onQuick(v, 'watched')}>

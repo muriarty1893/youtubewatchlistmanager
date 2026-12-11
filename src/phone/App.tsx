@@ -11,7 +11,7 @@ import { ListPicker } from './ListPicker';
 import { phoneCssVars, phoneTheme } from './theme';
 import { Toasts, type Toast } from './Toasts';
 import { useHub } from './useHub';
-import { VideoPanel, type Action } from './VideoPanel';
+import type { Action } from './CardSheet';
 import type { QuickAction } from './VideoGrid';
 import { VideoScreen } from './VideoScreen';
 import { settled, withLocal, type LocalChange, type PhoneView } from './views';
@@ -73,7 +73,8 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   /** Watch Later, or the list picked in the column */
   const [view, setView] = useState<PhoneView>({ kind: 'wl' });
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
-  const [open, setOpen] = useState<{ video: PhoneVideo; view: PhoneView } | null>(null);
+  /** the card filled with its actions, by entry id */
+  const [expanded, setExpanded] = useState<string | null>(null);
   const [picker, setPicker] = useState<{ mode: 'add' | 'move'; videos: PhoneVideo[]; view: PhoneView } | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [playing, setPlaying] = useState<string | null>(null);
@@ -216,11 +217,10 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
     });
   }
 
-  function onPanelAction(a: Action) {
-    if (open === null) return;
-    const { video, view } = open;
+  function onCardAction(video: PhoneVideo, a: Action) {
+    const view = currentView;
+    setExpanded(null);
     if (a.kind === 'play') return play(video);
-    setOpen(null);
     if (a.kind === 'remove') remove(view, [video]);
     else if (a.kind === 'watched') markWatched([video], a.on);
     else setPicker({ mode: a.mode, videos: [video], view });
@@ -236,6 +236,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const status = !hub.managerOpen ? 'closed' : busy > 0 ? 'busy' : 'open';
   const go = (target: PhoneView) => {
     setSelection(null);
+    setExpanded(null);
     setView(target);
   };
   function onQuick(video: PhoneVideo, a: QuickAction) {
@@ -265,7 +266,10 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
               client={client}
               managerOpen={hub.managerOpen}
               selection={selection}
-              onOpen={(v) => setOpen({ video: v, view: currentView })}
+              onOpen={(v) => setExpanded(v.entryId)}
+              expanded={expanded}
+              onAction={onCardAction}
+              onCloseSheet={() => setExpanded(null)}
               onPlay={play}
               playing={playing}
               onSelectView={go}
@@ -276,7 +280,10 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
                 </div>
               }
               onQuick={onQuick}
-              onLongPress={(v) => setSelection(new Set([v.videoId]))}
+              onLongPress={(v) => {
+                setExpanded(null);
+                setSelection(new Set([v.videoId]));
+              }}
               onToggle={(v) => setSelection((cur) => toggle(cur, v.videoId))}
               initialRect={initialRect}
             />
@@ -303,7 +310,6 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
         )}
         <Toasts toasts={toasts} />
       </main>
-      {open !== null && <VideoPanel video={open.video} view={open.view} snapshot={s} canWrite={canWrite} onAction={onPanelAction} onClose={() => setOpen(null)} />}
       {picker !== null && (
         <ListPicker
           lists={s.lists.filter((l) => picker.view.kind !== 'list' || l.id !== picker.view.id)}

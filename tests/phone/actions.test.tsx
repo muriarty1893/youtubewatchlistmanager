@@ -29,7 +29,8 @@ const tap = (el: Element) => {
   fireEvent.pointerUp(el, { clientX: 5, clientY: 5, pointerId: 1 });
 };
 const row = (videoId: string) => document.querySelector(`[data-row="${videoId}"]`)!;
-const panel = () => within(screen.getByRole('dialog', { name: 'Video' }));
+/** the actions filling the tapped card */
+const panel = () => within(screen.getByRole('group', { name: 'Video actions' }));
 /** the app opens on Watch Later */
 const openWl = () => {};
 

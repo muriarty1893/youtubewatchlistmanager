@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
+import type { Action } from './CardSheet';
 import type { HubClient } from './hubClient';
 import { ListColumn } from './ListColumn';
 import { VideoGrid, type QuickAction } from './VideoGrid';
@@ -20,6 +21,9 @@ export interface VideoScreenProps {
   /** the laptop's state, shown under the lists */
   status: ReactNode;
   onOpen(v: PhoneVideo): void;
+  expanded: string | null;
+  onAction(v: PhoneVideo, a: Action): void;
+  onCloseSheet(): void;
   onPlay(v: PhoneVideo): void;
   onQuick(v: PhoneVideo, a: QuickAction): void;
   onLongPress(v: PhoneVideo): void;
@@ -61,6 +65,9 @@ export function VideoScreen(p: VideoScreenProps) {
           canWrite={p.managerOpen}
           playing={p.playing}
           onOpen={p.onOpen}
+          expanded={p.expanded}
+          onAction={p.onAction}
+          onCloseSheet={p.onCloseSheet}
           onPlay={p.onPlay}
           onQuick={p.onQuick}
           onLongPress={p.onLongPress}

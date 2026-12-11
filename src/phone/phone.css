@@ -27,20 +27,6 @@ button { font: inherit; color: inherit; }
 .p-dot { flex: none; width: 12px; height: 12px; border-radius: 50%; }
 
 .p-overlay { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, .55); }
-.p-panel { position: absolute; top: 0; right: 0; bottom: 0; width: 45%; min-width: 360px; background: var(--p-card); border-left: 1px solid var(--p-border); padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; animation: p-slide .18s ease-out; }
-@keyframes p-slide { from { transform: translateX(40px); opacity: 0; } }
-.p-panel-thumb { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 150px; border-radius: 12px; overflow: hidden; background: var(--p-raised); flex: none; }
-.p-panel-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.p-panel-title { font-size: 19px; font-weight: 600; line-height: 1.25; }
-.p-panel-meta { font-size: 15px; color: var(--p-text2); }
-.p-panel-note { font-size: 15px; color: var(--p-text2); display: flex; flex-wrap: wrap; gap: 6px; }
-.p-tag { color: var(--p-purple); }
-.p-play { flex: none; height: 54px; border: 0; border-radius: 27px; background: linear-gradient(135deg, #ff8a3d, var(--p-accent2)); color: #160800; font-size: 18px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
-.p-play:disabled { opacity: .4; }
-.p-panel-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.p-act { height: 46px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--p-border); background: var(--p-raised); color: var(--p-text); font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
-.p-act:disabled { opacity: .35; }
-.p-act.p-danger { color: var(--p-red); }
 
 .p-picker { position: absolute; top: 24px; bottom: 24px; left: 50%; transform: translateX(-50%); width: min(480px, 90%); background: var(--p-card); border: 1px solid var(--p-border); border-radius: 18px; display: flex; flex-direction: column; overflow: hidden; }
 .p-picker-title { padding: 14px 16px 6px; }
@@ -55,12 +41,6 @@ button { font: inherit; color: inherit; }
 .p-toast.p-error { background: #3a1410; color: #ffb4a6; border: 1px solid #7a2a14; }
 .p-undo { border: 0; background: none; color: var(--p-accent2); font-weight: 700; font-size: 16px; cursor: pointer; padding: 4px 6px; }
 
-/* the panel fits the phone's 393 px height without scrolling */
-.p-panel { gap: 8px; padding: 12px 16px; }
-.p-panel-thumb { max-height: 108px; }
-.p-panel-title { font-size: 18px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.p-play { height: 50px; }
-.p-act { height: 42px; }
 
 /* ---- the Watch Later page: lists column + card grid ---- */
 .p-videos { flex: 1; min-height: 0; display: flex; }
@@ -110,3 +90,32 @@ button { font: inherit; color: inherit; }
 .p-status-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--p-green); box-shadow: 0 0 8px var(--p-green); font-size: 0; }
 .p-status[data-status='closed'] .p-status-dot { background: var(--p-text3); box-shadow: none; }
 .p-status[data-status='busy'] .p-status-dot { width: 26px; height: 18px; border-radius: 9px; background: var(--p-accent); box-shadow: none; color: #160800; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
+
+/* a video's actions, sliding up over its own card */
+.p-vcard { position: relative; }
+.p-sheet { position: absolute; inset: -4px; z-index: 5; display: flex; flex-direction: column; gap: 8px; padding: 10px; border-radius: 16px; background: rgba(20, 20, 23, .95); border: 1px solid #34343b; box-shadow: 0 14px 40px rgba(0, 0, 0, .7); backdrop-filter: blur(10px); cursor: default; animation: p-sheet-in .26s cubic-bezier(.2, .8, .2, 1); }
+@keyframes p-sheet-in { from { opacity: 0; transform: translateY(28px) scale(.97); } }
+.p-sheet-head { display: flex; align-items: flex-start; gap: 6px; }
+.p-sheet-title { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.p-sheet-close { flex: none; width: 36px; height: 36px; margin: -4px -4px 0 0; border: 0; border-radius: 10px; background: none; color: var(--p-text2); display: grid; place-items: center; cursor: pointer; }
+.p-sheet-close:active { background: var(--p-hover); }
+.p-sheet-play { flex: none; height: 44px; border: 0; border-radius: 12px; background: linear-gradient(135deg, #ff8a3d, var(--p-accent2)); color: #160800; font-size: 15px; font-weight: 700; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; }
+.p-sheet-play:disabled { opacity: .4; }
+.p-sheet-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: minmax(40px, 1fr); gap: 8px; }
+.p-sheet-btn { min-width: 0; border-radius: 12px; border: 1px solid var(--p-border); background: var(--p-raised); color: var(--p-text); font-size: 13px; display: flex; align-items: center; justify-content: center; gap: 5px; cursor: pointer; white-space: nowrap; }
+.p-sheet-btn:disabled { opacity: .35; }
+.p-sheet-btn.p-danger { color: var(--p-red); }
+.p-sheet-btn.p-qon { color: var(--p-green); }
+.p-sheet-play, .p-sheet-btn { transition: transform .1s; animation: p-sheet-btn-in .3s cubic-bezier(.2, .8, .2, 1) backwards; }
+.p-sheet-play:active, .p-sheet-btn:active { transform: scale(.95); }
+.p-sheet-play { animation-delay: .05s; }
+.p-sheet-btn:nth-child(1) { animation-delay: .09s; }
+.p-sheet-btn:nth-child(2) { animation-delay: .12s; }
+.p-sheet-btn:nth-child(3) { animation-delay: .15s; }
+.p-sheet-btn:nth-child(4) { animation-delay: .18s; }
+@keyframes p-sheet-btn-in { from { opacity: 0; transform: translateY(10px); } }
+@media (prefers-reduced-motion: reduce) { .p-sheet, .p-sheet-play, .p-sheet-btn { animation: none; } }
+/* buttons of the selection bar and the list picker */
+.p-act { height: 42px; padding: 0 14px; border-radius: 14px; border: 1px solid var(--p-border); background: var(--p-raised); color: var(--p-text); font-size: 16px; display: flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; }
+.p-act:disabled { opacity: .35; }
+.p-act.p-danger { color: var(--p-red); }

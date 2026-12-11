@@ -11,7 +11,7 @@ const RECT = { width: 600, height: 380 };
 const noop = () => {};
 const grid = (videos: PhoneVideo[], over: Partial<Parameters<typeof VideoGrid>[0]> = {}) =>
   render(
-    <VideoGrid videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} inList={false} canWrite playing={null} onOpen={noop} onPlay={noop} onQuick={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />,
+    <VideoGrid videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} inList={false} canWrite playing={null} onOpen={noop} expanded={null} onAction={noop} onCloseSheet={noop} onPlay={noop} onQuick={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />,
   );
 
 test('a video with nothing known about it still renders', () => {

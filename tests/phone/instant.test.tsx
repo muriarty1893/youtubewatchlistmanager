@@ -96,5 +96,5 @@ test('a sideways swipe turns the PhoneBox page; a scroll or a tap does not', () 
   swipe(grid, 20, -200);
   swipe(grid, 0, 0);
   expect(s.steps).toEqual(['next', 'prev']);
-  expect(screen.queryByRole('dialog', { name: 'Video' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Video actions' })).toBeNull();
 });

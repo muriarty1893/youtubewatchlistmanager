@@ -73,7 +73,7 @@ test("a card's quick buttons: Watched, Move to list, Remove", async () => {
   expect(s.sent.at(-1)).toMatchObject({ kind: 'remove', args: { entryIds: ['e-v3'] } });
   fireEvent.click(card('v1').getByRole('button', { name: 'Move to list' }));
   expect(screen.getByRole('dialog', { name: 'Choose a list' })).toBeTruthy();
-  expect(screen.queryByRole('dialog', { name: 'Video' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Video actions' })).toBeNull();
 });
 
 test('a watched video offers Mark unwatched; in a list it is Add to list', async () => {

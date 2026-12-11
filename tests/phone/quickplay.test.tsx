@@ -26,14 +26,14 @@ test("tapping a row's thumbnail plays it on the laptop, without opening the pane
   const s = setup();
   await act(async () => tap(thumbOf('v2')));
   expect(s.played).toEqual(['v2']);
-  expect(screen.queryByRole('dialog', { name: 'Video' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Video actions' })).toBeNull();
   expect(screen.getByText('Playing on the laptop')).toBeTruthy();
 });
 
-test('the rest of the row still opens the video panel', () => {
+test("the rest of the card fills it with the video's actions", () => {
   const s = setup();
   tap(document.querySelector('[data-row="v2"] .p-row-title')!);
-  expect(screen.getByRole('dialog', { name: 'Video' })).toBeTruthy();
+  expect(screen.getByRole('group', { name: 'Video actions' })).toBeTruthy();
   expect(s.played).toEqual([]);
 });
 
