@@ -25,10 +25,18 @@ function setup(snapshot: Snapshot = world()) {
 const shown = () => [...document.querySelectorAll('[data-row]')].map((e) => e.getAttribute('data-row'));
 const card = (videoId: string) => within(document.querySelector(`[data-row="${videoId}"]`) as HTMLElement);
 const column = () => within(screen.getByRole('complementary', { name: 'Lists' }));
+/** taps the title and returns the card's actions */
+const actions = (videoId: string) => {
+  const t = document.querySelector(`[data-row="${videoId}"] .p-row-title`)!;
+  fireEvent.pointerDown(t, { clientX: 5, clientY: 5, pointerId: 1 });
+  fireEvent.pointerUp(t, { clientX: 5, clientY: 5, pointerId: 1 });
+  return within(card(videoId).getByRole('group', { name: 'Video actions' }));
+};
 
 test('Remove: the card is gone at once; if the laptop refuses, it comes back with the reason', async () => {
   const s = setup();
-  await act(async () => void fireEvent.click(card('v2').getByRole('button', { name: 'Remove' })));
+  const actsv2 = actions('v2');
+  await act(async () => void fireEvent.click(actsv2.getByRole('button', { name: 'Remove' })));
   expect(shown()).toEqual(['v1', 'v3']);
   expect(column().getByRole('button', { name: /Watch Later\s*2/ })).toBeTruthy();
   act(() => s.result({ commandId: s.sent[0]!.id, state: 'rejected', message: 'No longer in Watch Later' }));
@@ -39,24 +47,31 @@ test('Remove: the card is gone at once; if the laptop refuses, it comes back wit
 test('a change that could not be sent comes back at once', async () => {
   const s = setup();
   s.answerSendWith({ ok: false, error: 'offline' });
-  await act(async () => void fireEvent.click(card('v1').getByRole('button', { name: 'Remove' })));
+  const actsv1 = actions('v1');
+  await act(async () => void fireEvent.click(actsv1.getByRole('button', { name: 'Remove' })));
   expect(shown()).toEqual(['v1', 'v2', 'v3']);
 });
 
 test('Move to list: the card leaves Watch Later at once', async () => {
   setup();
-  fireEvent.click(card('v3').getByRole('button', { name: 'Move to list' }));
+  const c3 = document.querySelector('[data-row="v3"]')!;
+  fireEvent.pointerDown(c3, { clientX: 5, clientY: 5, pointerId: 1 });
+  await act(() => new Promise((r) => setTimeout(r, 480)));
+  fireEvent.pointerUp(c3, { clientX: 5, clientY: 5, pointerId: 1 });
+  fireEvent.click(screen.getByRole('button', { name: 'Move to list' }));
   await act(async () => void fireEvent.click(within(screen.getByRole('dialog', { name: 'Choose a list' })).getByRole('button', { name: /Podcasts/ })));
   expect(shown()).toEqual(['v1', 'v2']);
 });
 
 test('Mark watched: shows as watched at once; with a Watched list it leaves Watch Later and other lists at once', async () => {
   setup();
-  await act(async () => void fireEvent.click(card('v1').getByRole('button', { name: 'Mark watched' })));
-  expect(card('v1').getByRole('button', { name: 'Mark unwatched' })).toBeTruthy();
+  const actsv1 = actions('v1');
+  await act(async () => void fireEvent.click(actsv1.getByRole('button', { name: 'Mark watched' })));
+  expect(actions('v1').getByRole('button', { name: 'Mark unwatched' })).toBeTruthy();
   cleanup();
   setup(world({ lists: [list('PL1', 'Podcasts'), list('PLw', 'Watched', true)], listEntries: { PL1: [video('v2', { entryId: 'le-2' })], PLw: [] } }));
-  await act(async () => void fireEvent.click(card('v2').getByRole('button', { name: 'Mark watched' })));
+  const actsv2 = actions('v2');
+  await act(async () => void fireEvent.click(actsv2.getByRole('button', { name: 'Mark watched' })));
   expect(shown()).toEqual(['v1', 'v3']);
   fireEvent.click(column().getByRole('button', { name: /Podcasts/ }));
   expect(shown()).toEqual([]);
@@ -64,7 +79,8 @@ test('Mark watched: shows as watched at once; with a Watched list it leaves Watc
 
 test('Undo brings an accepted change back at once', async () => {
   const s = setup();
-  await act(async () => void fireEvent.click(card('v2').getByRole('button', { name: 'Remove' })));
+  const actsv2 = actions('v2');
+  await act(async () => void fireEvent.click(actsv2.getByRole('button', { name: 'Remove' })));
   act(() => s.result({ commandId: s.sent[0]!.id, state: 'accepted', opId: 'op1' }));
   expect(shown()).toEqual(['v1', 'v3']);
   await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Undo' })));
@@ -73,7 +89,8 @@ test('Undo brings an accepted change back at once', async () => {
 
 test('once the laptop reports the change, the phone follows the laptop again', async () => {
   const s = setup();
-  await act(async () => void fireEvent.click(card('v2').getByRole('button', { name: 'Remove' })));
+  const actsv2 = actions('v2');
+  await act(async () => void fireEvent.click(actsv2.getByRole('button', { name: 'Remove' })));
   act(() => s.result({ commandId: s.sent[0]!.id, state: 'accepted', opId: 'op1' }));
   act(() => s.set({ snapshot: world({ version: 2, wl: { total: 2, entries: [video('v1', { title: 'One' }), video('v3', { title: 'Three' })] } }) }));
   expect(shown()).toEqual(['v1', 'v3']);

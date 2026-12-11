@@ -39,7 +39,8 @@ test('Play works with the manager closed; writes are disabled then', async () =>
   openWl();
   tap(row('v2'));
   expect((panel().getByRole('button', { name: 'Remove' }) as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => void fireEvent.click(panel().getByRole('button', { name: /Play on laptop/ })));
+  tap(row('v2'));
+  await act(async () => tap(row('v2').querySelector('.p-thumb')!));
   expect(s.played).toEqual(['v2']);
   expect(screen.getByText('Playing on the laptop')).toBeTruthy();
 });
@@ -69,8 +70,11 @@ test('Remove in a list view takes it out of that list; no Move there', async () 
 test('Move to list picks a list and sends a move', async () => {
   const s = setup();
   openWl();
-  tap(row('v2'));
-  fireEvent.click(panel().getByRole('button', { name: 'Move to list' }));
+  const r2 = row('v2');
+  fireEvent.pointerDown(r2, { clientX: 5, clientY: 5, pointerId: 1 });
+  await act(() => new Promise((r) => setTimeout(r, 480)));
+  fireEvent.pointerUp(r2, { clientX: 5, clientY: 5, pointerId: 1 });
+  fireEvent.click(screen.getByRole('button', { name: 'Move to list' }));
   await act(async () => void fireEvent.click(within(screen.getByRole('dialog', { name: 'Choose a list' })).getByRole('button', { name: /Coding/ })));
   expect(s.sent[0]).toMatchObject({ kind: 'add-to-lists', args: { videoIds: ['v2'], listIds: ['PL2'], move: true } });
   act(() => s.result({ commandId: s.sent[0]!.id, state: 'accepted', opId: 'op8' }));

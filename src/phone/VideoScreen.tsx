@@ -3,10 +3,9 @@
 
 import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
-import type { Action } from './CardSheet';
 import type { HubClient } from './hubClient';
 import { ListColumn } from './ListColumn';
-import { VideoGrid, type QuickAction } from './VideoGrid';
+import { VideoGrid, type CardAction } from './VideoGrid';
 import { entriesFor, type PhoneView } from './views';
 
 export interface VideoScreenProps {
@@ -22,10 +21,9 @@ export interface VideoScreenProps {
   status: ReactNode;
   onOpen(v: PhoneVideo): void;
   expanded: string | null;
-  onAction(v: PhoneVideo, a: Action): void;
+  onAction(v: PhoneVideo, a: CardAction): void;
   onCloseSheet(): void;
   onPlay(v: PhoneVideo): void;
-  onQuick(v: PhoneVideo, a: QuickAction): void;
   onLongPress(v: PhoneVideo): void;
   onToggle(v: PhoneVideo): void;
   initialRect?: { width: number; height: number } | undefined;
@@ -61,7 +59,6 @@ export function VideoScreen(p: VideoScreenProps) {
           watched={watched}
           pendingIds={pendingIds}
           selection={p.selection}
-          inList={view.kind === 'list'}
           canWrite={p.managerOpen}
           playing={p.playing}
           onOpen={p.onOpen}
@@ -69,7 +66,6 @@ export function VideoScreen(p: VideoScreenProps) {
           onAction={p.onAction}
           onCloseSheet={p.onCloseSheet}
           onPlay={p.onPlay}
-          onQuick={p.onQuick}
           onLongPress={p.onLongPress}
           onToggle={p.onToggle}
           initialRect={p.initialRect}

@@ -1,15 +1,15 @@
-// The videos as cards, three to a row, drawn only near the screen. On a card: a tap on the thumbnail
-// plays it on the laptop, a tap elsewhere opens it, and three quick buttons act on it at once. A long
-// press (450 ms, moving less than 8 px) starts selection; then a tap toggles and the buttons hide.
+// The videos as cards, three to a row, drawn only near the screen. A card has no buttons: a tap on the
+// thumbnail plays it on the laptop, and a tap on the title slides Watched and Remove in over the
+// thumbnail (a second tap, or a tap on that thumbnail, hides them). A long press (450 ms, moving less
+// than 8 px) starts selection; then a tap toggles.
 
-import { IconCheck, IconFolderPlus, IconFolderShare, IconTrash } from '@tabler/icons-react';
+import { IconCheck, IconTrash } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { formatDuration, thumbFor } from '../manager/format';
-import { CardSheet, type Action } from './CardSheet';
 import type { PhoneVideo } from '../phonelink/protocol';
 
-export type QuickAction = 'watched' | 'pick' | 'remove';
+export type CardAction = { kind: 'watched'; on: boolean } | { kind: 'remove' };
 
 export interface VideoGridProps {
   videos: PhoneVideo[];
@@ -17,18 +17,15 @@ export interface VideoGridProps {
   pendingIds: ReadonlySet<string>;
   /** null: not in selection mode */
   selection: ReadonlySet<string> | null;
-  /** a list's grid adds to lists; Watch Later's moves */
-  inList: boolean;
   canWrite: boolean;
   playing: string | null;
-  /** a tap on the title (or anywhere but the thumbnail): fill the card with its actions */
+  /** a tap on the title (or anywhere but the thumbnail): show the card's actions */
   onOpen(v: PhoneVideo): void;
   /** the card showing its actions, by entry id */
   expanded: string | null;
-  onAction(v: PhoneVideo, a: Action): void;
+  onAction(v: PhoneVideo, a: CardAction): void;
   onCloseSheet(): void;
   onPlay(v: PhoneVideo): void;
-  onQuick(v: PhoneVideo, a: QuickAction): void;
   onLongPress(v: PhoneVideo): void;
   onToggle(v: PhoneVideo): void;
   /** tests: a fixed viewport instead of measuring */
@@ -38,8 +35,8 @@ export interface VideoGridProps {
 const COLUMNS = 3;
 const PAD = 16;
 const GAP = 14;
-/** title (2 lines), meta, buttons and the gaps between them */
-const INFO = 128;
+/** title (2 lines), meta and the gaps between them */
+const INFO = 72;
 const ROW_GAP = 18;
 const LONG_PRESS_MS = 450;
 const MOVE_PX = 8;
@@ -80,7 +77,7 @@ export function VideoGrid(p: VideoGridProps) {
 
   const press = useRef<{ x: number; y: number; timer: ReturnType<typeof setTimeout> | null; long: boolean } | null>(null);
   const down = (v: PhoneVideo) => (e: PointerEvent) => {
-    if ((e.target as Element).closest?.('button, .p-sheet')) return;
+    if ((e.target as Element).closest?.('button, .p-cardacts')) return;
     const timer = setTimeout(() => {
       if (press.current) {
         press.current.long = true;
@@ -103,7 +100,9 @@ export function VideoGrid(p: VideoGridProps) {
     if (!pr) return;
     if (pr.timer) clearTimeout(pr.timer);
     if (pr.long) return;
+    const open = p.expanded === v.entryId;
     if (p.selection !== null) p.onToggle(v);
+    else if (open) p.onCloseSheet();
     else if ((e.target as Element).closest?.('.p-thumb')) p.onPlay(v);
     else p.onOpen(v);
   };
@@ -149,27 +148,22 @@ export function VideoGrid(p: VideoGridProps) {
                     )}
                     <span className="p-dur">{v.durationSec === null ? '—' : formatDuration(v.durationSec)}</span>
                   </div>
+                  {p.expanded === v.entryId && p.selection === null && (
+                    // over the bottom of the thumbnail
+                    <div className="p-cardacts" role="group" aria-label="Video actions" style={{ top: Math.round((cardW * 9) / 16) - 58 }}>
+                      <button type="button" className={'p-cardact' + (watched ? ' p-qon' : '')} aria-label={watched ? 'Mark unwatched' : 'Mark watched'} disabled={!p.canWrite} onClick={() => p.onAction(v, { kind: 'watched', on: !watched })}>
+                        <IconCheck size={18} /> {watched ? 'Unwatched' : 'Watched'}
+                      </button>
+                      <button type="button" className="p-cardact p-danger" aria-label="Remove" disabled={!p.canWrite} onClick={() => p.onAction(v, { kind: 'remove' })}>
+                        <IconTrash size={18} /> Remove
+                      </button>
+                    </div>
+                  )}
                   <div className={'p-row-title' + (v.available ? '' : ' p-unavailable')}>{v.available ? v.title || 'Untitled' : 'Unavailable video'}</div>
                   <div className="p-row-meta">
                     {meta}
                     {p.pendingIds.has(v.videoId) && <span className="p-pending">Changing…</span>}
                   </div>
-                  {p.expanded === v.entryId && p.selection === null && (
-                    <CardSheet video={v} watched={watched} inList={p.inList} canWrite={p.canWrite} onAction={(a) => p.onAction(v, a)} onClose={p.onCloseSheet} />
-                  )}
-                  {p.selection === null && (
-                    <div className="p-qbar">
-                      <button type="button" className={'p-qbtn' + (watched ? ' p-qon' : '')} aria-label={watched ? 'Mark unwatched' : 'Mark watched'} disabled={!p.canWrite} onClick={() => p.onQuick(v, 'watched')}>
-                        <IconCheck size={20} />
-                      </button>
-                      <button type="button" className="p-qbtn" aria-label={p.inList ? 'Add to list' : 'Move to list'} disabled={!p.canWrite} onClick={() => p.onQuick(v, 'pick')}>
-                        {p.inList ? <IconFolderPlus size={20} /> : <IconFolderShare size={20} />}
-                      </button>
-                      <button type="button" className="p-qbtn p-danger" aria-label="Remove" disabled={!p.canWrite} onClick={() => p.onQuick(v, 'remove')}>
-                        <IconTrash size={20} />
-                      </button>
-                    </div>
-                  )}
                 </div>
               );
             })}

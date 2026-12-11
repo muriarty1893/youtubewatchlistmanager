@@ -11,7 +11,7 @@ const RECT = { width: 600, height: 380 };
 const noop = () => {};
 const grid = (videos: PhoneVideo[], over: Partial<Parameters<typeof VideoGrid>[0]> = {}) =>
   render(
-    <VideoGrid videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} inList={false} canWrite playing={null} onOpen={noop} expanded={null} onAction={noop} onCloseSheet={noop} onPlay={noop} onQuick={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />,
+    <VideoGrid videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} canWrite playing={null} onOpen={noop} expanded={null} onAction={noop} onCloseSheet={noop} onPlay={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />,
   );
 
 test('a video with nothing known about it still renders', () => {
@@ -29,12 +29,11 @@ test('watched tag, copies badge and pending label', () => {
   expect(screen.getByText('Changing…')).toBeTruthy();
 });
 
-test('tap opens; a long press starts selection; moving cancels the long press; buttons do not open', () => {
+test('tap opens; a long press starts selection; moving cancels the long press', () => {
   vi.useFakeTimers();
   const onOpen = vi.fn();
   const onLongPress = vi.fn();
-  const onQuick = vi.fn();
-  grid([video('v1')], { onOpen, onLongPress, onQuick });
+  grid([video('v1')], { onOpen, onLongPress });
   const card = document.querySelector('[data-row]')!;
   const at = (y: number) => ({ clientX: 10, clientY: y, pointerId: 1 });
   fireEvent.pointerDown(card, at(10));
@@ -49,12 +48,6 @@ test('tap opens; a long press starts selection; moving cancels the long press; b
   act(() => void vi.advanceTimersByTime(450));
   fireEvent.pointerUp(card, at(30));
   expect(onLongPress).toHaveBeenCalledTimes(1);
-  const remove = screen.getByRole('button', { name: 'Remove' });
-  fireEvent.pointerDown(remove, at(10));
-  fireEvent.pointerUp(remove, at(10));
-  fireEvent.click(remove);
-  expect(onOpen).toHaveBeenCalledTimes(1);
-  expect(onQuick).toHaveBeenCalledWith(expect.objectContaining({ videoId: 'v1' }), 'remove');
   vi.useRealTimers();
 });
 
@@ -67,4 +60,18 @@ test('in selection mode a tap toggles instead of opening', () => {
   fireEvent.pointerUp(card, { clientX: 10, clientY: 10, pointerId: 1 });
   expect(onToggle).toHaveBeenCalledTimes(1);
   expect(onOpen).not.toHaveBeenCalled();
+});
+
+test("an open card's buttons act without closing or opening it through the card", () => {
+  const onOpen = vi.fn();
+  const onAction = vi.fn();
+  const onCloseSheet = vi.fn();
+  grid([video('v1')], { expanded: 'e-v1', onOpen, onAction, onCloseSheet });
+  const remove = screen.getByRole('button', { name: 'Remove' });
+  fireEvent.pointerDown(remove, { clientX: 10, clientY: 10, pointerId: 1 });
+  fireEvent.pointerUp(remove, { clientX: 10, clientY: 10, pointerId: 1 });
+  fireEvent.click(remove);
+  expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ videoId: 'v1' }), { kind: 'remove' });
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(onCloseSheet).not.toHaveBeenCalled();
 });

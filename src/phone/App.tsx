@@ -11,8 +11,7 @@ import { ListPicker } from './ListPicker';
 import { phoneCssVars, phoneTheme } from './theme';
 import { Toasts, type Toast } from './Toasts';
 import { useHub } from './useHub';
-import type { Action } from './CardSheet';
-import type { QuickAction } from './VideoGrid';
+import type { CardAction } from './VideoGrid';
 import { VideoScreen } from './VideoScreen';
 import { settled, withLocal, type LocalChange, type PhoneView } from './views';
 
@@ -217,14 +216,12 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
     });
   }
 
-  function onCardAction(video: PhoneVideo, a: Action) {
-    const view = currentView;
+  function onCardAction(video: PhoneVideo, a: CardAction) {
     setExpanded(null);
-    if (a.kind === 'play') return play(video);
-    if (a.kind === 'remove') remove(view, [video]);
-    else if (a.kind === 'watched') markWatched([video], a.on);
-    else setPicker({ mode: a.mode, videos: [video], view });
+    if (a.kind === 'remove') remove(currentView, [video]);
+    else markWatched([video], a.on);
   }
+
 
   const selectedVideos = (): PhoneVideo[] => {
     if (selection === null) return [];
@@ -239,11 +236,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
     setExpanded(null);
     setView(target);
   };
-  function onQuick(video: PhoneVideo, a: QuickAction) {
-    if (a === 'remove') remove(currentView, [video]);
-    else if (a === 'watched') markWatched([video], !s.watched.includes(video.videoId));
-    else setPicker({ mode: currentView.kind === 'wl' ? 'move' : 'add', videos: [video], view: currentView });
-  }
+
 
   return (
     <div
@@ -279,7 +272,6 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
                   <span className="p-status-text">{status === 'closed' ? 'View only' : status === 'busy' ? 'Working' : 'Live'}</span>
                 </div>
               }
-              onQuick={onQuick}
               onLongPress={(v) => {
                 setExpanded(null);
                 setSelection(new Set([v.videoId]));
