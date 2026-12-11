@@ -1,0 +1,25 @@
+/* The phone panel: landscape, about 873×393 CSS px. Sizes are generous: it is read from arm's length. */
+html, body, #root { height: 100%; margin: 0; background: var(--p-bg); color: var(--p-text); overflow: hidden; }
+body { font-size: 17px; -webkit-tap-highlight-color: transparent; }
+* { box-sizing: border-box; }
+button { font: inherit; color: inherit; }
+
+.p-app { display: flex; height: 100%; }
+.p-rail { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border-right: 1px solid var(--p-border); }
+.p-rail-btn { width: 48px; height: 48px; border-radius: 14px; border: 0; background: none; color: var(--p-text2); display: grid; place-items: center; cursor: pointer; }
+.p-rail-btn svg { width: 28px; height: 28px; }
+.p-rail-btn.p-active { background: var(--p-raised); color: var(--p-accent); }
+.p-rail-space { flex: 1; }
+.p-status { width: 14px; height: 14px; border-radius: 50%; background: var(--p-green); font-size: 0; }
+.p-status[data-status='closed'] { background: var(--p-text3); }
+.p-status[data-status='busy'] { width: 30px; height: 22px; border-radius: 11px; background: var(--p-accent); color: #160800; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+
+.p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
+.p-banner { flex: none; padding: 6px 16px; background: var(--p-raised); color: var(--p-text2); font-size: 15px; border-bottom: 1px solid var(--p-border); }
+.p-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+.p-full { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; }
+.p-full-title { font-size: 26px; font-weight: 700; }
+.p-full-text { font-size: 17px; color: var(--p-text2); max-width: 560px; }
+
+.p-title { font-size: 14px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--p-accent); }

@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "dev": "wxt",
-    "build": "wxt build && npm run build:hub",
+    "build": "wxt build && npm run build:phone && npm run build:hub",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "postinstall": "wxt prepare",
     "preview:build": "vite build --config vite.preview.config.ts",
-    "build:hub": "vite build --config vite.hub.config.ts"
+    "build:hub": "vite build --config vite.hub.config.ts",
+    "build:phone": "vite build --config vite.phone.config.ts"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
