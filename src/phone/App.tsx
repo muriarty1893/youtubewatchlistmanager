@@ -45,6 +45,8 @@ function FullScreen({ title, text }: { title: string; text?: string }) {
 }
 
 const TOAST_MS = 6000;
+/** longer than the hub's 30 s before it drops a command nobody picked up */
+const ANSWER_MS = 40_000;
 const MAX_TOASTS = 3;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -80,8 +82,12 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
 
   const reportSend = useCallback(
     (r: SendResult, p: Pending) => {
-      if (r.ok) pending.current.set(r.id, p);
-      else toast(r.error === 'manager-closed' ? 'Manager closed on the laptop' : r.error === 'offline' ? "Can't reach the laptop" : 'The laptop refused that', 'error');
+      if (r.ok) {
+        pending.current.set(r.id, p);
+        setTimeout(() => {
+          if (pending.current.delete(r.id)) toast('No answer from the laptop', 'error');
+        }, ANSWER_MS);
+      } else toast(r.error === 'manager-closed' ? 'Manager closed on the laptop' : r.error === 'offline' ? "Can't reach the laptop" : 'The laptop refused that', 'error');
     },
     [toast],
   );

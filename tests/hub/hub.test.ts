@@ -153,3 +153,48 @@ test('serves the phone app and nothing outside its folder', async () => {
   const status = await new Promise<number>((res) => get({ host: '127.0.0.1', port, path: '/../package.json' }, (m) => (m.resume(), res(m.statusCode!))));
   expect(status).toBe(404);
 });
+
+// Requests a web page in the user's browser could make must not reach the hub (final review).
+import { request as httpRequest } from 'node:http';
+const rawGet = (url: string, host: string) =>
+  new Promise<number>((ok, fail) => {
+    const u = new URL(url);
+    httpRequest({ host: u.hostname, port: u.port, path: '/api/snapshot', headers: { Host: host } }, (r) => (r.resume(), ok(r.statusCode!))).on('error', fail).end();
+  });
+
+test('a POST that is not JSON is refused, so a web form cannot send one', async () => {
+  const a = await start();
+  const r = await a.call('/api/play', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ videoId: 'dQw4w9WgXcQ' }) });
+  expect(r.status).toBe(415);
+  expect(a.opened).toEqual([]);
+});
+
+test('a request from a web page is refused; the phone app and the extension are let in', async () => {
+  const a = await start();
+  const from = (origin: string) => a.call('/api/play', { method: 'POST', headers: { 'Content-Type': 'application/json', Origin: origin }, body: JSON.stringify({ videoId: 'dQw4w9WgXcQ' }) });
+  expect((await from('https://evil.example')).status).toBe(403);
+  expect(a.opened).toEqual([]);
+  expect((await from(a.hub.url)).status).toBe(200);
+  expect((await from('chrome-extension://emmhoghkakgafibamdekbekoiggaogcc')).status).toBe(200);
+});
+
+test('a request for another host name is refused (DNS rebinding)', async () => {
+  const a = await start();
+  await a.json('PUT', '/api/ext/snapshot', snap(1));
+  const port = new URL(a.hub.url).port;
+  expect(await rawGet(a.hub.url, `attacker.example:${port}`)).toBe(403);
+  expect(await rawGet(a.hub.url, `localhost:${port}`)).toBe(200);
+  expect(await rawGet(a.hub.url, `127.0.0.1:${port}`)).toBe(200);
+});
+
+test('a command nobody picks up for 30 s is dropped, and the phone is told', async () => {
+  const a = await start();
+  const sse = await listen(a.hub.url);
+  expect(await (await a.call('/api/ext/commands?wait=0')).json()).toEqual([]);
+  expect((await a.json('POST', '/api/commands', cmd(3))).status).toBe(202);
+  a.clock.t += 30_001;
+  await waitFor(() => sse.events.some((e) => e.event === 'result'));
+  expect(sse.events.find((e) => e.event === 'result')!.data).toEqual({ commandId: ID(3), state: 'rejected', message: 'The manager closed before it ran' });
+  expect(await (await a.call('/api/ext/commands?wait=0')).json()).toEqual([]);
+  sse.close();
+});

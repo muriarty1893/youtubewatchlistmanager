@@ -28,6 +28,8 @@ export interface HubOptions {
   redeliverMs?: number;
   /** how often the manager state is checked */
   tickMs?: number;
+  /** a command no manager picked up in this long is dropped, and the phone told (a manager that is open picks one up at once) */
+  expireMs?: number;
 }
 
 export interface Hub {
@@ -63,6 +65,7 @@ export async function createHub(o: HubOptions): Promise<Hub> {
   const grace = o.managerGraceMs ?? 35_000;
   const pollCap = o.pollMs ?? 25_000;
   const redeliver = o.redeliverMs ?? 60_000;
+  const expire = o.expireMs ?? 30_000;
   const snapshotFile = join(o.dataDir, 'snapshot.json');
 
   let snapshot: { version: number; json: string; gz: Buffer } | null = null;
@@ -74,6 +77,7 @@ export async function createHub(o: HubOptions): Promise<Hub> {
   }
 
   const pending: Command[] = [];
+  const queuedAt = new Map<string, number>();
   const delivered = new Map<string, { cmd: Command; at: number }>();
   const seen: string[] = [];
   const seenSet = new Set<string>();
@@ -89,6 +93,13 @@ export async function createHub(o: HubOptions): Promise<Hub> {
     for (const c of clients) send(c, event, data);
   };
   const checkManager = () => {
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const c = pending[i]!;
+      if (now() - (queuedAt.get(c.id) ?? now()) <= expire) continue;
+      pending.splice(i, 1);
+      queuedAt.delete(c.id);
+      broadcast('result', { commandId: c.id, state: 'rejected', message: 'The manager closed before it ran' } satisfies CommandResult);
+    }
     const open = managerOpen();
     if (open !== lastOpen) {
       lastOpen = open;
@@ -109,6 +120,7 @@ export async function createHub(o: HubOptions): Promise<Hub> {
   /** commands for a poll: the queued ones, and delivered ones that never got a result */
   const takeCommands = (): Command[] => {
     const out = pending.splice(0);
+    queuedAt.clear();
     for (const [id, d] of delivered) if (now() - d.at > redeliver) out.push(d.cmd), delivered.delete(id);
     for (const c of out) delivered.set(c.id, { cmd: c, at: now() });
     return out;
@@ -154,7 +166,22 @@ export async function createHub(o: HubOptions): Promise<Hub> {
     res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache }).end(data);
   }
 
+  /** Only the phone app (this origin) and the extension may talk to the hub: a web page open in the
+   *  browser could otherwise drive it with simple requests (a form POST, a no-cors fetch) or, through
+   *  DNS rebinding, read it. */
+  function guard(req: IncomingMessage): void {
+    const port = (server.address() as AddressInfo).port;
+    const host = String(req.headers.host ?? '');
+    if (host !== `127.0.0.1:${port}` && host !== `localhost:${port}`) throw new HttpError(403, 'forbidden host');
+    const origin = req.headers.origin;
+    if (origin !== undefined && origin !== `http://${host}` && !origin.startsWith('chrome-extension://')) throw new HttpError(403, 'forbidden origin');
+    if (req.method !== 'GET' && req.method !== 'HEAD' && !/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) {
+      throw new HttpError(415, 'JSON only');
+    }
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    guard(req);
     const url = new URL(req.url ?? '/', 'http://hub');
     const route = `${req.method} ${url.pathname}`;
     switch (route) {
@@ -192,6 +219,7 @@ export async function createHub(o: HubOptions): Promise<Hub> {
         if (!managerOpen()) return reply(res, 409, { error: 'manager-closed' });
         remember(c.id);
         pending.push(c);
+        queuedAt.set(c.id, now());
         for (const w of waiters) w();
         return reply(res, 202, { accepted: true });
       }

@@ -32,6 +32,8 @@ export function startPhoneLink(deps: PhoneLinkDeps): { stop(): void } {
   let version = deps.now();
   let timer: ReturnType<typeof setTimeout> | null = null;
   let unsent = false;
+  /** what was last sent, without its version and time: an equal snapshot is not sent again */
+  let lastSent = '';
   /** results of the commands applied lately, by id, oldest first */
   let applied = new Map<string, CommandResult>();
 
@@ -41,8 +43,15 @@ export function startPhoneLink(deps: PhoneLinkDeps): { stop(): void } {
     });
 
   async function sendSnapshot(): Promise<void> {
+    const state = c.getState();
+    // Watch Later not loaded yet (the manager is starting): an empty snapshot would wipe the phone's
+    if (state.list === null) return;
+    const snap = snapshotOf(state, { version: 0, extVersion: deps.extVersion, now: 0 });
+    const key = JSON.stringify(snap);
+    if (key === lastSent && !unsent) return;
     try {
-      await post('/api/ext/snapshot', 'PUT', snapshotOf(c.getState(), { version: version++, extVersion: deps.extVersion, now: deps.now() }));
+      await post('/api/ext/snapshot', 'PUT', { ...snap, version: version++, sentAt: deps.now() });
+      lastSent = key;
       unsent = false;
     } catch {
       unsent = true; // sent again once the hub answers a poll

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 // Acting on videos from the phone: the panel, selection, the list picker and toasts (spec §6, §7).
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { PhoneRoot } from '../../src/phone/App';
 import type { Snapshot } from '../../src/phonelink/protocol';
 import { snapshotWith, stubClient, video } from './stubClient';
@@ -106,4 +106,18 @@ test('a closed manager is reported when sending', async () => {
   tap(row('v1'));
   await act(async () => void fireEvent.click(panel().getByRole('button', { name: 'Remove' })));
   expect(screen.getByText('Manager closed on the laptop')).toBeTruthy();
+});
+
+test('an action the laptop never answers ends in a message, not silence', async () => {
+  vi.useFakeTimers();
+  const s = setup();
+  openWl();
+  tap(row('v1'));
+  await act(async () => void fireEvent.click(panel().getByRole('button', { name: 'Remove' })));
+  expect(s.sent).toHaveLength(1);
+  act(() => void vi.advanceTimersByTime(40_000));
+  expect(screen.getByText('No answer from the laptop')).toBeTruthy();
+  act(() => s.result({ commandId: s.sent[0]!.id, state: 'accepted', opId: 'op1' }));
+  expect(screen.queryByText('1 video removed')).toBeNull();
+  vi.useRealTimers();
 });

@@ -10,7 +10,7 @@ const X = 'f'.repeat(32);
 
 function fakeHub() {
   const h = {
-    snapshots: [] as Array<{ version: number; watched: string[] }>,
+    snapshots: [] as Array<{ version: number; watched: string[]; wl: { entries: unknown[] } }>,
     queue: [] as unknown[],
     results: [] as CommandResult[],
     downPolls: 0,
@@ -142,4 +142,26 @@ test('an invalid command is rejected without reaching the controller', async () 
   await waitFor(() => hub.results.length === 1);
   expect(hub.results[0]).toEqual({ commandId: X, state: 'rejected', message: 'Bad command' });
   expect(c.getState().operations).toHaveLength(0);
+});
+
+test('nothing is sent before Watch Later has loaded, so the phone never gets an empty list', async () => {
+  const t = setupLists({ wl: ['va', 'vb'] });
+  const hub = fakeHub();
+  const link = startPhoneLink({ controller: t.c, base: BASE, extVersion: '0.8.0', fetch: hub.fetch, now: () => 1000, sleep: async () => {}, session: memSession(), debounceMs: 5 });
+  stops.push(() => link.stop());
+  await new Promise((r) => setTimeout(r, 40));
+  expect(hub.snapshots).toHaveLength(0);
+  await t.c.start();
+  await t.c.idle();
+  await waitFor(() => hub.snapshots.length >= 1);
+  expect(hub.snapshots.every((s) => s.wl.entries.length === 2)).toBe(true);
+});
+
+test('a desktop-only change (typing a search) sends nothing', async () => {
+  const { c, hub } = await setup();
+  await waitFor(() => hub.snapshots.length === 1);
+  c.setQuery({ search: 'v' });
+  c.setQuery({ search: 'va' });
+  await new Promise((r) => setTimeout(r, 40));
+  expect(hub.snapshots).toHaveLength(1);
 });
