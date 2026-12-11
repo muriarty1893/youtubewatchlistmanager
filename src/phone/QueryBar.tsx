@@ -15,7 +15,7 @@ const SORTS: Array<[PhoneQuery['sort'], string]> = [
   ['published', 'Published'],
 ];
 
-export function QueryBar({ query, onChange, entries }: { query: PhoneQuery; onChange(q: PhoneQuery): void; entries: PhoneVideo[] }) {
+export function QueryBar({ query, onChange, entries, placeholder, count }: { query: PhoneQuery; onChange(q: PhoneQuery): void; entries: PhoneVideo[]; placeholder: string; count: string }) {
   const [text, setText] = useState(query.search);
   useEffect(() => {
     if (text === query.search) return;
@@ -30,7 +30,7 @@ export function QueryBar({ query, onChange, entries }: { query: PhoneQuery; onCh
   );
   return (
     <div className="p-querybar">
-      <TextInput className="p-search" size="md" placeholder="Search" leftSection={<IconSearch size={18} />} value={text} onChange={(e) => setText(e.currentTarget.value)} />
+      <TextInput className="p-search" size="md" placeholder={placeholder} aria-label="Search" leftSection={<IconSearch size={18} />} rightSection={<span className="p-search-count">{count}</span>} rightSectionWidth={count.length * 9 + 16} value={text} onChange={(e) => setText(e.currentTarget.value)} />
       {chip('Short', query.duration === 'short', () => onChange({ ...query, duration: query.duration === 'short' ? null : 'short' }))}
       {chip('Long', query.duration === 'long', () => onChange({ ...query, duration: query.duration === 'long' ? null : 'long' }))}
       {chip('Unwatched', query.unwatched, () => onChange({ ...query, unwatched: !query.unwatched }))}

@@ -19,7 +19,8 @@ export function snapshotOf(s: AppState, meta: { version: number; extVersion: str
   };
   count(wlEntries);
   for (const data of Object.values(s.listData)) count(data.entries);
-  const phone = (e: Entry): PhoneVideo => ({ ...e, copies: copies.get(e.videoId) ?? 1 });
+  // web thumbnail links are long and the phone rebuilds them from the id (thumbFor); inline images stay
+  const phone = (e: Entry): PhoneVideo => ({ ...e, thumbnailUrl: e.thumbnailUrl?.startsWith('data:') ? e.thumbnailUrl : null, copies: copies.get(e.videoId) ?? 1 });
 
   const archive = archiveListOf(s);
   const pinned = new Set(s.listLayout.pinned);

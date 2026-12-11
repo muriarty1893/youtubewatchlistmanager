@@ -1,6 +1,7 @@
 // Watch Later or one list: the query bar and the video list. A list never loaded is loaded on request.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { fmt } from '../manager/format';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
 import type { HubClient } from './hubClient';
 import { QueryBar } from './QueryBar';
@@ -38,18 +39,13 @@ export function VideoScreen(p: VideoScreenProps) {
   }, [listId, entries, p.managerOpen, p.client]);
 
   const title = view.kind === 'wl' ? 'Watch Later' : (s.lists.find((l) => l.id === view.id)?.title ?? 'List');
-  const count = entries === null ? null : entries.length;
   return (
     <div className="p-videos">
-      <div className="p-screen-head">
-        <span className="p-title">{title}</span>
-        {count !== null && <span className="p-head-count">{videos.length === count ? count : `${videos.length} of ${count}`}</span>}
-      </div>
       {entries === null ? (
         <div className="p-empty">{p.managerOpen ? 'Loading list…' : 'Not loaded yet. Open the manager on the laptop.'}</div>
       ) : (
         <>
-          <QueryBar query={query} onChange={setQuery} entries={entries} />
+          <QueryBar query={query} onChange={setQuery} entries={entries} placeholder={`Search ${title}`} count={videos.length === entries.length ? fmt(entries.length) : `${fmt(videos.length)} / ${fmt(entries.length)}`} />
           {videos.length === 0 ? (
             <div className="p-empty">{entries.length === 0 ? 'Nothing here.' : 'No videos match.'}</div>
           ) : (

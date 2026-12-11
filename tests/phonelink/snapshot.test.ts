@@ -106,3 +106,14 @@ test('isCommand accepts the six kinds and rejects bad input', () => {
   ];
   for (const x of bad) expect(isCommand(x), JSON.stringify(x)?.slice(0, 80)).toBe(false);
 });
+
+test('web thumbnail links are left out (the phone builds them from the id); inline images stay', async () => {
+  const t = setupLists({ wl: ['va', 'vb'] });
+  await t.c.start();
+  await t.c.idle();
+  const st = t.c.getState();
+  const entries = st.list!.entries.map((e, i) => ({ ...e, thumbnailUrl: i === 0 ? 'https://i.ytimg.com/vi/va/hqdefault.jpg?sqp=-oaymwEcCNACELwBSFXyq4qpAw4IARUAAIhCGAFwAcABBg==&rs=AOn4CLD' : 'data:image/svg+xml,x' }));
+  const s = snapshotOf({ ...st, list: { ...st.list!, entries } }, META);
+  expect(s.wl.entries[0]!.thumbnailUrl).toBeNull();
+  expect(s.wl.entries[1]!.thumbnailUrl).toBe('data:image/svg+xml,x');
+});

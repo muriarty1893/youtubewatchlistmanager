@@ -98,7 +98,7 @@ test('the Watch Later screen filters by search', async () => {
   render(<PhoneRoot client={s.client} env="test" initialRect={RECT} />);
   fireEvent.click(screen.getByRole('button', { name: 'Watch Later' }));
   expect(screen.getByText('Bread')).toBeTruthy();
-  fireEvent.change(screen.getByPlaceholderText('Search'), { target: { value: 'cay' } });
+  fireEvent.change(screen.getByRole('textbox', { name: 'Search' }), { target: { value: 'cay' } });
   await act(() => new Promise((r) => setTimeout(r, 200)));
   expect(screen.queryByText('Bread')).toBeNull();
   expect(screen.getByText('Çay demlemek')).toBeTruthy();

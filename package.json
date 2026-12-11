@@ -11,7 +11,8 @@
     "postinstall": "wxt prepare",
     "preview:build": "vite build --config vite.preview.config.ts",
     "build:hub": "vite build --config vite.hub.config.ts",
-    "build:phone": "vite build --config vite.phone.config.ts"
+    "build:phone": "vite build --config vite.phone.config.ts",
+    "preview:phone": "npx --yes tsx src/dev/phoneSeed.ts && WLM_HUB_PORT=8793 WLM_HUB_DATA=.output/phone-preview WLM_HUB_STATIC=dist/phone node dist/hub/hub.mjs"
   },
   "devDependencies": {
     "@testing-library/react": "^16.3.3",
