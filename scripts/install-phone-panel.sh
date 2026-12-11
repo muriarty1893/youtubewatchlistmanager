@@ -60,16 +60,27 @@ fi
 
 echo "==> PhoneBox page"
 if curl -fsS "$PHONEBOX/api/settings" >/dev/null 2>&1; then
-  added=$(python3 -I - "$PHONEBOX" <<'PY'
+  # the build's fingerprint goes in the page's address: PhoneBox keeps the page open, and a new address makes it load the new build
+  BUILD=$(sha1sum "$REPO/dist/phone/index.html" | cut -c1-10)
+  added=$(python3 -I - "$PHONEBOX" "$BUILD" <<'PY'
 import json, sys, urllib.request
-base = sys.argv[1]
+base, build = sys.argv[1], sys.argv[2]
+url = 'http://127.0.0.1:8792/?v=' + build
 s = json.load(urllib.request.urlopen(base + '/api/settings'))
-if any(p.get('id') == 'wlm' for p in s['pages']):
-    print('no')
+put = lambda: urllib.request.urlopen(urllib.request.Request(base + '/api/settings', data=json.dumps(s).encode(), method='PUT', headers={'Content-Type': 'application/json'}))
+page = next((p for p in s['pages'] if p.get('id') == 'wlm'), None)
+if page is not None:
+    w = next((w for w in page['widgets'] if w.get('id') == 'wlm-app'), None)
+    if w is not None and w['options'].get('url') != url:
+        w['options']['url'] = url
+        put()
+        print('reloaded')
+    else:
+        print('no')
 else:
     page = {'id': 'wlm', 'title': 'Watch Later', 'icon': '📺', 'enabled': True,
             'widgets': [{'id': 'wlm-app', 'type': 'html', 'x': 0, 'y': 0, 'w': 12, 'h': 6,
-                         'options': {'html': '', 'url': 'http://127.0.0.1:8792/', 'transparent': True}}]}
+                         'options': {'html': '', 'url': url, 'transparent': True}}]}
     at = next((i + 1 for i, p in enumerate(s['pages']) if p.get('id') == 'overview'), 0)
     s['pages'].insert(at, page)
     req = urllib.request.Request(base + '/api/settings', data=json.dumps(s).encode(), method='PUT', headers={'Content-Type': 'application/json'})
@@ -78,6 +89,7 @@ else:
 PY
 )
   if [ "$added" = yes ]; then changed=1; say "added the Watch Later page"; fi
+  if [ "$added" = reloaded ]; then changed=1; say "the phone loads the new build"; fi
 else
   say "PhoneBox isn't running: skipped the page (run this again later)"
 fi
