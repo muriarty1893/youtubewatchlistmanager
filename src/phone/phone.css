@@ -67,7 +67,7 @@ button { font: inherit; color: inherit; }
 .p-col { flex: none; width: 226px; overflow-y: auto; overscroll-behavior: contain; border-right: 1px solid var(--p-border); padding: 10px 8px 24px; display: flex; flex-direction: column; gap: 2px; }
 .p-col-item { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; min-height: 46px; padding: 0 12px; border: 0; border-radius: 12px; background: none; color: var(--p-text2); text-align: left; font-size: 16px; cursor: pointer; transition: background .15s, color .15s; }
 .p-col-item:active { background: var(--p-hover); }
-.p-col-item.p-on { background: var(--p-raised); color: var(--p-text); font-weight: 600; box-shadow: inset 3px 0 0 var(--p-accent); }
+.p-col-item.p-on { background: var(--p-raised); color: var(--p-text); font-weight: 600; }
 .p-col-wl { color: var(--p-text); font-weight: 600; }
 .p-col-wl svg { color: var(--p-accent); flex: none; }
 .p-col-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
