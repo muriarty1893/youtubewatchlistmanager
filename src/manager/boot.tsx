@@ -1,10 +1,13 @@
 // The app page's start-up: take the host's port, reach YouTube through it, then run the manager.
 
 import { createRoot } from 'react-dom/client';
+import { browser } from 'wxt/browser';
 import { createController } from '../app/controller';
 import { connectBridge } from '../bridge/client';
 import { NS, messagePortAdapter } from '../bridge/protocol';
 import { isHostEvent } from '../host/messages';
+import { startPhoneLink } from '../phonelink/link';
+import { HUB_URL } from '../phonelink/protocol';
 import { waitForHostPort } from '../host/receivePort';
 import { chromeSyncKV } from '../store/shared';
 import { chromeKV, type KV } from '../store/kv';
@@ -20,6 +23,8 @@ export interface BootDeps {
   now?: () => number;
   portTimeoutMs?: number;
   bridgeTimeoutMs?: number;
+  /** false: don't start the phone link (tests) */
+  phoneLink?: boolean;
 }
 
 export async function bootApp(win: Window, rootEl: HTMLElement, deps: BootDeps = {}): Promise<void> {
@@ -75,6 +80,22 @@ export async function bootApp(win: Window, rootEl: HTMLElement, deps: BootDeps =
   win.document.addEventListener('visibilitychange', () => {
     if (win.document.visibilityState === 'visible') void controller.refreshIfStale();
   });
+
+  // the phone panel (docs/superpowers/specs/2026-12-11-wlm-phone-panel-design.md): quiet when no hub runs
+  if (deps.phoneLink !== false) {
+    startPhoneLink({
+      controller,
+      base: HUB_URL,
+      extVersion: typeof __WLM_VERSION__ === 'string' ? __WLM_VERSION__ : 'dev',
+      fetch: win.fetch.bind(win),
+      now: () => Date.now(),
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      session: {
+        get: async (k) => (await browser.storage.session.get(k))[k],
+        set: (k, v) => browser.storage.session.set({ [k]: v }),
+      },
+    });
+  }
 
   root.render(<ManagerRoot controller={controller} transport={transport} />);
   // the app opens on Home
