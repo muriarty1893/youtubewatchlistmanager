@@ -198,3 +198,12 @@ test('a command nobody picks up for 30 s is dropped, and the phone is told', asy
   expect(await (await a.call('/api/ext/commands?wait=0')).json()).toEqual([]);
   sse.close();
 });
+
+test('a sideways swipe on the phone turns the PhoneBox page, next or back', async () => {
+  const steps: string[] = [];
+  const a = await start({ panelStep: (dir) => void steps.push(dir) });
+  expect((await a.json('POST', '/api/panel/step', { dir: 'next' })).status).toBe(204);
+  expect((await a.json('POST', '/api/panel/step', { dir: 'prev' })).status).toBe(204);
+  expect((await a.json('POST', '/api/panel/step', { dir: 'sideways' })).status).toBe(400);
+  expect(steps).toEqual(['next', 'prev']);
+});

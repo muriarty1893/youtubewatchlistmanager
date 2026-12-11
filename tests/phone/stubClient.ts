@@ -45,6 +45,7 @@ export function stubClient(initial: Partial<HubState> = {}) {
   const resultSubs = new Set<(r: CommandResult) => void>();
   const sent: Array<Omit<Command, 'id'> & { id: string }> = [];
   const played: string[] = [];
+  const steps: string[] = [];
   let n = 0;
   let sendAnswer: Awaited<ReturnType<HubClient['send']>> | null = null;
   const client: HubClient = {
@@ -66,12 +67,16 @@ export function stubClient(initial: Partial<HubState> = {}) {
       played.push(videoId);
       return true;
     },
+    step(dir) {
+      steps.push(dir);
+    },
     close() {},
   };
   return {
     client,
     sent,
     played,
+    steps,
     set(patch: Partial<HubState>) {
       state = { ...state, ...patch };
       subs.forEach((f) => f());

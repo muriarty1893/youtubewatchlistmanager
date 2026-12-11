@@ -13,6 +13,8 @@ const hub = await createHub({
   dataDir: process.env.WLM_HUB_DATA ?? join(homedir(), '.local/share/wlm-hub'),
   // the video id was checked before this is called; passed as one argument, never through a shell
   openUrl: (url) => spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref(),
+  // the PhoneBox agent on this computer turns the panel like a swipe would
+  panelStep: (dir) => void fetch(`http://127.0.0.1:${process.env['PHONEBOX_PORT'] ?? 8765}/api/goto/${dir}`, { method: 'POST' }).catch(() => {}),
 });
 console.log(`wlm-hub on ${hub.url}`);
 const stop = () => void hub.close().then(() => process.exit(0));

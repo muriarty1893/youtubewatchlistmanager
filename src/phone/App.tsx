@@ -14,7 +14,7 @@ import { useHub } from './useHub';
 import { VideoPanel, type Action } from './VideoPanel';
 import type { QuickAction } from './VideoGrid';
 import { VideoScreen } from './VideoScreen';
-import type { PhoneView } from './views';
+import { settled, withLocal, type LocalChange, type PhoneView } from './views';
 
 
 export interface PhoneRootProps {
@@ -58,7 +58,15 @@ function toggle(cur: ReadonlySet<string> | null, id: string): ReadonlySet<string
 interface Pending {
   label: string;
   undo: ((opId: string | undefined) => (() => void) | undefined) | null;
+  /** the change already shown on the phone, taken back if the laptop refuses it */
+  local?: number;
 }
+
+/** an accepted change the laptop's snapshot never shows (YouTube failed it) stops hiding things after this */
+const LOCAL_MS = 20_000;
+/** a sideways swipe: this far, mostly sideways, this quick */
+const SWIPE_PX = 80;
+const SWIPE_MS = 800;
 
 export function App({ client, initialRect }: { client: HubClient; initialRect?: { width: number; height: number } | undefined }) {
   const hub = useHub(client);
@@ -71,6 +79,27 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const [playing, setPlaying] = useState<string | null>(null);
   const pending = useRef(new Map<string, Pending>());
   const nextToast = useRef(0);
+  // the phone's own changes, shown before the laptop's snapshot has them
+  const [local, setLocal] = useState<LocalChange[]>([]);
+  const nextLocal = useRef(0);
+  const accepted = useRef(new Set<number>());
+  const snapRef = useRef<Snapshot | null>(null);
+  snapRef.current = hub.snapshot;
+  const dropLocal = useCallback((key: number | undefined) => {
+    if (key === undefined) return;
+    accepted.current.delete(key);
+    setLocal((cur) => cur.filter((c) => c.key !== key));
+  }, []);
+  // once the laptop's snapshot shows an accepted change, follow the laptop again
+  useEffect(() => {
+    const snap = hub.snapshot;
+    if (snap === null) return;
+    setLocal((cur) => {
+      const next = cur.filter((c) => !(accepted.current.has(c.key) && settled(snap, c)));
+      return next.length === cur.length ? cur : next;
+    });
+  }, [hub.snapshot]);
+  const swipe = useRef<{ x: number; y: number; at: number } | null>(null);
 
   const toast = useCallback((text: string, tone: Toast['tone'] = 'ok', undo?: () => void) => {
     const id = ++nextToast.current;
@@ -83,11 +112,16 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
       if (r.ok) {
         pending.current.set(r.id, p);
         setTimeout(() => {
-          if (pending.current.delete(r.id)) toast('No answer from the laptop', 'error');
+          if (!pending.current.delete(r.id)) return;
+          dropLocal(p.local);
+          toast('No answer from the laptop', 'error');
         }, ANSWER_MS);
-      } else toast(r.error === 'manager-closed' ? 'Manager closed on the laptop' : r.error === 'offline' ? "Can't reach the laptop" : 'The laptop refused that', 'error');
+      } else {
+        dropLocal(p.local);
+        toast(r.error === 'manager-closed' ? 'Manager closed on the laptop' : r.error === 'offline' ? "Can't reach the laptop" : 'The laptop refused that', 'error');
+      }
     },
-    [toast],
+    [toast, dropLocal],
   );
 
   const undoOp = useCallback(
@@ -106,10 +140,23 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
         const p = pending.current.get(r.commandId);
         if (p === undefined) return;
         pending.current.delete(r.commandId);
-        if (r.state === 'rejected') toast(r.message ?? 'That did not work', 'error');
-        else toast(p.label, 'ok', p.undo?.(r.opId));
+        if (r.state === 'rejected') {
+          dropLocal(p.local);
+          toast(r.message ?? 'That did not work', 'error');
+          return;
+        }
+        const key = p.local;
+        if (key !== undefined) {
+          accepted.current.add(key);
+          const snap = snapRef.current;
+          setLocal((cur) => (snap !== null && cur.some((c) => c.key === key && settled(snap, c)) ? cur.filter((c) => c.key !== key) : cur));
+          setTimeout(() => dropLocal(key), LOCAL_MS);
+        }
+        const undo = p.undo?.(r.opId);
+        // Undo shows the videos again at once
+        toast(p.label, 'ok', undo && (() => (dropLocal(key), undo())));
       }),
-    [client, toast],
+    [client, toast, dropLocal],
   );
 
   if (hub.schemaError !== null) return <FullScreen title="Update needed" text={hub.schemaError} />;
@@ -117,7 +164,14 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   if (hub.snapshot === null) {
     return hub.connection === 'connecting' ? <FullScreen title="Loading…" /> : <FullScreen title="Nothing here yet" text="Open Watch Later Manager in Brave on the laptop." />;
   }
-  const s: Snapshot = hub.snapshot;
+  const laptop: Snapshot = hub.snapshot;
+  const s: Snapshot = withLocal(laptop, local);
+  /** shows a change at once; returns its key for the command's Pending */
+  function show(hide: Record<string, string[]>, watched: Record<string, boolean> = {}): number {
+    const key = ++nextLocal.current;
+    setLocal((cur) => [...cur, { key, hide, watched }]);
+    return key;
+  }
   const canWrite = hub.managerOpen;
   const listTitle = (id: string) => s.lists.find((l) => l.id === id)?.title ?? 'the list';
   const currentView: PhoneView = view;
@@ -125,18 +179,33 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   function remove(view: PhoneView, videos: PhoneVideo[]) {
     const entryIds = videos.map((v) => v.entryId);
     const n = videos.length;
-    if (view.kind === 'wl') void client.send('remove', { entryIds }).then((r) => reportSend(r, { label: `${plural(n, 'video')} removed`, undo: undoOp }));
-    else void client.send('remove-from-list', { listId: view.id, entryIds }).then((r) => reportSend(r, { label: `${plural(n, 'video')} removed from ${listTitle(view.id)}`, undo: undoOp }));
+    const local = show({ [view.kind === 'wl' ? 'WL' : view.id]: entryIds });
+    if (view.kind === 'wl') void client.send('remove', { entryIds }).then((r) => reportSend(r, { label: `${plural(n, 'video')} removed`, undo: undoOp, local }));
+    else void client.send('remove-from-list', { listId: view.id, entryIds }).then((r) => reportSend(r, { label: `${plural(n, 'video')} removed from ${listTitle(view.id)}`, undo: undoOp, local }));
   }
   function markWatched(videos: PhoneVideo[], on: boolean) {
     const videoIds = videos.map((v) => v.videoId);
+    // with a Watched list the laptop files a watched video there: out of Watch Later and the other lists
+    const archive = s.lists.find((l) => l.archive);
+    const hide: Record<string, string[]> = {};
+    if (on && archive !== undefined) {
+      const ids = new Set(videoIds);
+      const out = (entries: PhoneVideo[]) => entries.filter((e) => ids.has(e.videoId)).map((e) => e.entryId);
+      hide['WL'] = out(s.wl.entries);
+      for (const [id, entries] of Object.entries(s.listEntries)) if (id !== archive.id) hide[id] = out(entries);
+    }
+    const local = show(hide, Object.fromEntries(videoIds.map((id) => [id, on])));
     const back = () => void client.send('mark-watched', { videoIds, on: !on }).then((r) => reportSend(r, { label: 'Undone', undo: null }));
-    void client.send('mark-watched', { videoIds, on }).then((r) => reportSend(r, { label: `Marked ${videoIds.length} ${on ? 'watched' : 'unwatched'}`, undo: () => back }));
+    void client.send('mark-watched', { videoIds, on }).then((r) => reportSend(r, { label: `Marked ${videoIds.length} ${on ? 'watched' : 'unwatched'}`, undo: () => back, local }));
   }
   function toList(mode: 'add' | 'move', videos: PhoneVideo[], listId: string) {
     const n = videos.length;
     const label = mode === 'move' ? `Moved ${plural(n, 'video')} to ${listTitle(listId)}` : `Added ${plural(n, 'video')} to ${listTitle(listId)}`;
-    void client.send('add-to-lists', { videoIds: videos.map((v) => v.videoId), listIds: [listId], move: mode === 'move' }).then((r) => reportSend(r, { label, undo: undoOp }));
+    // a move takes them out of Watch Later
+    const local = mode === 'move' ? show({ WL: videos.map((v) => v.entryId) }) : undefined;
+    void client
+      .send('add-to-lists', { videoIds: videos.map((v) => v.videoId), listIds: [listId], move: mode === 'move' })
+      .then((r) => reportSend(r, { label, undo: undoOp, ...(local !== undefined ? { local } : {}) }));
   }
 
   function play(video: PhoneVideo) {
@@ -176,7 +245,18 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   }
 
   return (
-    <div className="p-app">
+    <div
+      className="p-app"
+      onPointerDownCapture={(e) => void (swipe.current = { x: e.clientX, y: e.clientY, at: Date.now() })}
+      onPointerUpCapture={(e) => {
+        const st = swipe.current;
+        swipe.current = null;
+        if (st === null || Date.now() - st.at > SWIPE_MS) return;
+        const dx = e.clientX - st.x;
+        const dy = e.clientY - st.y;
+        if (Math.abs(dx) >= SWIPE_PX && Math.abs(dx) > 2 * Math.abs(dy)) client.step(dx < 0 ? 'next' : 'prev');
+      }}
+    >
       <main className="p-main">
         <div className="p-screen">
           <VideoScreen

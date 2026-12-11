@@ -117,3 +117,16 @@ test('web thumbnail links are left out (the phone builds them from the id); inli
   expect(s.wl.entries[0]!.thumbnailUrl).toBeNull();
   expect(s.wl.entries[1]!.thumbnailUrl).toBe('data:image/svg+xml,x');
 });
+
+test('a video on its way out is left out at once, before YouTube confirms it', async () => {
+  const { c, wlEntry } = await world();
+  c.remove([wlEntry('va')]);
+  const pl1 = c.getState().listData['PL1']!.entries.find((e) => e.videoId === 'vb')!.entryId;
+  c.removeFromList('PL1', [pl1]);
+  const s = snapshotOf(c.getState(), META);
+  expect(s.wl.entries.map((e) => e.videoId)).toEqual(['vb', 'vc']);
+  expect(s.wl.total).toBe(2);
+  expect(s.listEntries['PL1']!.map((e) => e.videoId)).toEqual(['vz']);
+  await c.idle();
+  expect(snapshotOf(c.getState(), META).wl.entries.map((e) => e.videoId)).toEqual(['vb', 'vc']);
+});

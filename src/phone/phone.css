@@ -4,7 +4,7 @@ body { font-size: 17px; -webkit-tap-highlight-color: transparent; }
 * { box-sizing: border-box; }
 button { font: inherit; color: inherit; }
 
-.p-app { display: flex; height: 100%; }
+.p-app { display: flex; height: 100%; touch-action: pan-y; }
 
 .p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .p-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }

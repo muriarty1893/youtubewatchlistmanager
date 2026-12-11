@@ -10,7 +10,21 @@ import { SNAPSHOT_SCHEMA, type PendingOp, type PhoneList, type PhoneVideo, type 
 const UNFINISHED: ReadonlySet<OpStatus> = new Set(['queued', 'running', 'paused', 'partial']);
 
 export function snapshotOf(s: AppState, meta: { version: number; extVersion: string; now: number }): Snapshot {
-  const wlEntries = s.list?.entries ?? [];
+  // a removal waiting for YouTube already counts: the phone shouldn't show the video coming back
+  const leaving = new Map<string, Set<string>>();
+  for (const op of s.operations) {
+    if (op.kind !== 'remove' || (op.status !== 'queued' && op.status !== 'running')) continue;
+    const pl = op.playlistId ?? 'WL';
+    const set = leaving.get(pl) ?? new Set<string>();
+    for (const i of op.items) if (i.entryId !== null && (i.state === 'queued' || i.state === 'sending')) set.add(i.entryId);
+    leaving.set(pl, set);
+  }
+  const staying = (pl: string, entries: Entry[]) => {
+    const gone = leaving.get(pl);
+    return gone === undefined ? entries : entries.filter((e) => !gone.has(e.entryId));
+  };
+  const allWl = s.list?.entries ?? [];
+  const wlEntries = staying('WL', allWl);
 
   // how many places hold each video: Watch Later plus every loaded list
   const copies = new Map<string, number>();
@@ -18,7 +32,7 @@ export function snapshotOf(s: AppState, meta: { version: number; extVersion: str
     for (const e of entries) copies.set(e.videoId, (copies.get(e.videoId) ?? 0) + 1);
   };
   count(wlEntries);
-  for (const data of Object.values(s.listData)) count(data.entries);
+  for (const [id, data] of Object.entries(s.listData)) count(staying(id, data.entries));
   // web thumbnail links are long and the phone rebuilds them from the id (thumbFor); inline images stay
   const phone = (e: Entry): PhoneVideo => ({ ...e, thumbnailUrl: e.thumbnailUrl?.startsWith('data:') ? e.thumbnailUrl : null, copies: copies.get(e.videoId) ?? 1 });
 
@@ -43,7 +57,7 @@ export function snapshotOf(s: AppState, meta: { version: number; extVersion: str
   }
 
   const listEntries: Record<string, PhoneVideo[]> = {};
-  for (const [id, data] of Object.entries(s.listData)) listEntries[id] = data.entries.map(phone);
+  for (const [id, data] of Object.entries(s.listData)) listEntries[id] = staying(id, data.entries).map(phone);
 
   const d = dashboardOf(s);
   const ids = (entries: Entry[]) => entries.map((e) => e.videoId);
@@ -60,7 +74,7 @@ export function snapshotOf(s: AppState, meta: { version: number; extVersion: str
     version: meta.version,
     extVersion: meta.extVersion,
     sentAt: meta.now,
-    wl: { total: s.list?.totalCount ?? wlEntries.length, entries: wlEntries.map(phone) },
+    wl: { total: Math.max(0, (s.list?.totalCount ?? allWl.length) - (allWl.length - wlEntries.length)), entries: wlEntries.map(phone) },
     lists,
     listEntries,
     home: {

@@ -19,6 +19,8 @@ export interface HubOptions {
   dataDir: string;
   /** opens a URL on this computer (main.ts: xdg-open) */
   openUrl: (url: string) => void;
+  /** turns the PhoneBox panel to its next or previous page (main.ts: the PhoneBox agent's /api/goto/next|prev) */
+  panelStep?: (dir: 'next' | 'prev') => void;
   now?: () => number;
   /** the manager counts as open this long after its last poll ended */
   managerGraceMs?: number;
@@ -222,6 +224,13 @@ export async function createHub(o: HubOptions): Promise<Hub> {
         queuedAt.set(c.id, now());
         for (const w of waiters) w();
         return reply(res, 202, { accepted: true });
+      }
+      case 'POST /api/panel/step': {
+        // the phone app is a page inside PhoneBox and keeps the panel's own swipes from it, so it passes them on
+        const b = (await body(req)) as { dir?: unknown };
+        if (b.dir !== 'next' && b.dir !== 'prev') throw new HttpError(400, 'bad dir');
+        o.panelStep?.(b.dir);
+        return reply(res, 204);
       }
       case 'POST /api/play': {
         const b = (await body(req)) as { videoId?: unknown };

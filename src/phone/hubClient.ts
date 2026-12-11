@@ -20,6 +20,8 @@ export interface HubClient {
   send<K extends Command['kind']>(kind: K, args: Extract<Command, { kind: K }>['args']): Promise<SendResult>;
   onResult(fn: (r: CommandResult) => void): () => void;
   play(videoId: string): Promise<boolean>;
+  /** turns the PhoneBox page: the app sits inside PhoneBox and catches the panel's own swipes */
+  step(dir: 'next' | 'prev'): void;
   close(): void;
 }
 
@@ -114,6 +116,9 @@ export function createHubClient(base: string, deps: HubClientDeps = {}): HubClie
     onResult(fn) {
       resultSubs.add(fn);
       return () => resultSubs.delete(fn);
+    },
+    step(dir) {
+      void doFetch(base + '/api/panel/step', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dir }) }).catch(() => {});
     },
     async play(videoId) {
       try {
