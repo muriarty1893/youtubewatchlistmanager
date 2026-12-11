@@ -90,3 +90,17 @@ button { font: inherit; color: inherit; }
 .p-toast { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: #f4f4f5; color: #0b0b0c; font-size: 16px; font-weight: 500; box-shadow: 0 8px 30px rgba(0, 0, 0, .6); }
 .p-toast.p-error { background: #3a1410; color: #ffb4a6; border: 1px solid #7a2a14; }
 .p-undo { border: 0; background: none; color: var(--p-accent2); font-weight: 700; font-size: 16px; cursor: pointer; padding: 4px 6px; }
+
+.p-home { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
+.p-home-head { display: flex; align-items: baseline; gap: 14px; padding: 14px 16px 6px; flex-wrap: wrap; }
+.p-summary { font-size: 17px; color: var(--p-text2); }
+.p-shelf { padding: 8px 0 4px; }
+.p-shelf-head { padding: 0 16px 8px; }
+.p-shelf-title { font-size: 18px; font-weight: 600; color: var(--p-text); }
+.p-shelf-link { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: var(--p-text2); cursor: pointer; }
+.p-shelf-row { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scrollbar-width: none; }
+.p-shelf-row::-webkit-scrollbar { display: none; }
+.p-card { flex: none; width: 176px; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
+.p-card-thumb { position: relative; width: 176px; height: 99px; border-radius: 12px; overflow: hidden; background: var(--p-raised); }
+.p-card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.p-card-title { font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }

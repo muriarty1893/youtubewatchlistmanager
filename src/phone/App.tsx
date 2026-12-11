@@ -7,6 +7,7 @@ import { IconHome, IconListDetails, IconPlaylist } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
 import { BulkBar } from './BulkBar';
+import { HomeScreen } from './HomeScreen';
 import type { HubClient, SendResult } from './hubClient';
 import { ListPicker } from './ListPicker';
 import { ListsScreen } from './ListsScreen';
@@ -192,6 +193,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
               initialRect={initialRect}
             />
           )}
+          {screen.kind === 'home' && <HomeScreen snapshot={s} onOpenVideo={(v, view) => setOpen({ video: v, view })} onOpenList={(id) => go({ kind: 'list', id })} />}
           {screen.kind === 'lists' && <ListsScreen lists={s.lists} onOpen={(id) => go({ kind: 'list', id })} />}
         </div>
         {selection !== null && currentView !== null && (
