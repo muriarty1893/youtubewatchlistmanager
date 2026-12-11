@@ -2,6 +2,7 @@
 // The one shown in the grid is highlighted.
 
 import { IconPlaylist } from '@tabler/icons-react';
+import type { ReactNode } from 'react';
 import { fmt } from '../manager/format';
 import { LIST_COLORS } from '../manager/theme';
 import type { Snapshot } from '../phonelink/protocol';
@@ -11,9 +12,11 @@ export interface ListColumnProps {
   snapshot: Snapshot;
   view: PhoneView;
   onSelect(view: PhoneView): void;
+  /** shown at the bottom: Live, Working or View only */
+  status?: ReactNode;
 }
 
-export function ListColumn({ snapshot: s, view, onSelect }: ListColumnProps) {
+export function ListColumn({ snapshot: s, view, onSelect, status }: ListColumnProps) {
   const wlOn = view.kind === 'wl';
   return (
     <aside className="p-col" aria-label="Lists">
@@ -41,6 +44,7 @@ export function ListColumn({ snapshot: s, view, onSelect }: ListColumnProps) {
           </button>
         );
       })}
+      {status !== undefined && <div className="p-col-status">{status}</div>}
     </aside>
   );
 }

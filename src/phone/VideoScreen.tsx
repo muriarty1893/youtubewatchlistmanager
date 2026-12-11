@@ -1,7 +1,7 @@
 // The Watch Later page: the lists column and the grid of whichever list is picked. A list the manager
 // never loaded is loaded on request, once.
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
 import type { HubClient } from './hubClient';
 import { ListColumn } from './ListColumn';
@@ -17,6 +17,8 @@ export interface VideoScreenProps {
   /** the video being sent to the laptop right now */
   playing: string | null;
   onSelectView(view: PhoneView): void;
+  /** the laptop's state, shown under the lists */
+  status: ReactNode;
   onOpen(v: PhoneVideo): void;
   onPlay(v: PhoneVideo): void;
   onQuick(v: PhoneVideo, a: QuickAction): void;
@@ -43,7 +45,7 @@ export function VideoScreen(p: VideoScreenProps) {
 
   return (
     <div className="p-videos">
-      <ListColumn snapshot={s} view={view} onSelect={p.onSelectView} />
+      <ListColumn snapshot={s} view={view} onSelect={p.onSelectView} status={p.status} />
       {entries === null ? (
         <div className="p-empty">{p.managerOpen ? 'Loading list…' : 'Not loaded yet. Open the manager on the laptop.'}</div>
       ) : entries.length === 0 ? (

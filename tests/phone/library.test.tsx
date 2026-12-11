@@ -22,7 +22,6 @@ const world = (over: Partial<Snapshot> = {}): Snapshot =>
 function setup(over: Parameters<typeof stubClient>[0] = {}) {
   const s = stubClient({ snapshot: world(), ...over });
   render(<PhoneRoot client={s.client} env="test" initialRect={RECT} />);
-  fireEvent.click(within(screen.getByRole('navigation')).getByRole('button', { name: 'Watch Later' }));
   return s;
 }
 const column = () => within(screen.getByRole('complementary', { name: 'Lists' }));
@@ -99,4 +98,13 @@ test('quick buttons are hidden while selecting, and disabled when the manager is
   vi.useRealTimers();
   expect(screen.getByText('1 selected')).toBeTruthy();
   expect(card('v2').queryByRole('button', { name: 'Remove' })).toBeNull();
+});
+
+test('opens straight on Watch Later: no Home page and no side rail; the status sits in the lists column', () => {
+  const s = stubClient({ snapshot: world(), managerOpen: false });
+  render(<PhoneRoot client={s.client} env="test" initialRect={RECT} />);
+  expect(screen.queryByRole('navigation')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Home' })).toBeNull();
+  expect(document.querySelectorAll('[data-row]')).toHaveLength(4);
+  expect(column().getByText('View only')).toBeTruthy();
 });

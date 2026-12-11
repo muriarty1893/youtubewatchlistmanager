@@ -30,7 +30,8 @@ const tap = (el: Element) => {
 };
 const row = (videoId: string) => document.querySelector(`[data-row="${videoId}"]`)!;
 const panel = () => within(screen.getByRole('dialog', { name: 'Video' }));
-const openWl = () => fireEvent.click(screen.getByRole('button', { name: 'Watch Later' }));
+/** the app opens on Watch Later */
+const openWl = () => {};
 
 test('Play works with the manager closed; writes are disabled then', async () => {
   const s = setup({ managerOpen: false });

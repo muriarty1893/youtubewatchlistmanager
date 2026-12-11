@@ -5,18 +5,6 @@ body { font-size: 17px; -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; }
 
 .p-app { display: flex; height: 100%; }
-.p-rail { flex: none; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid var(--p-border); }
-.p-rail-btn { width: 72px; height: 62px; border-radius: 16px; border: 0; background: none; color: var(--p-text2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; transition: background .15s, color .15s; }
-.p-rail-btn svg { width: 26px; height: 26px; }
-.p-rail-label { font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
-.p-rail-btn:active { transform: scale(.95); }
-.p-rail-btn.p-active { background: var(--p-raised); color: var(--p-accent); }
-.p-rail-space { flex: 1; }
-.p-status { display: flex; flex-direction: column; align-items: center; gap: 5px; padding-bottom: 2px; }
-.p-status-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--p-green); box-shadow: 0 0 8px var(--p-green); font-size: 0; }
-.p-status-text { font-size: 12px; color: var(--p-text2); }
-.p-status[data-status='closed'] .p-status-dot { background: var(--p-text3); box-shadow: none; }
-.p-status[data-status='busy'] .p-status-dot { width: 28px; height: 20px; border-radius: 10px; background: var(--p-accent); box-shadow: none; color: #160800; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 
 .p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
 .p-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -67,20 +55,6 @@ button { font: inherit; color: inherit; }
 .p-toast.p-error { background: #3a1410; color: #ffb4a6; border: 1px solid #7a2a14; }
 .p-undo { border: 0; background: none; color: var(--p-accent2); font-weight: 700; font-size: 16px; cursor: pointer; padding: 4px 6px; }
 
-.p-home { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 24px; }
-.p-home-head { display: flex; align-items: baseline; gap: 14px; padding: 14px 16px 6px; flex-wrap: wrap; }
-.p-summary { font-size: 17px; color: var(--p-text2); }
-.p-shelf { padding: 8px 0 4px; }
-.p-shelf-head { padding: 0 16px 8px; }
-.p-shelf-title { font-size: 18px; font-weight: 600; color: var(--p-text); }
-.p-shelf-link { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: var(--p-text2); cursor: pointer; }
-.p-shelf-row { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scrollbar-width: none; }
-.p-shelf-row::-webkit-scrollbar { display: none; }
-.p-card { flex: none; width: 200px; display: flex; flex-direction: column; gap: 6px; }
-.p-card-thumb { position: relative; display: block; width: 200px; height: 112px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--p-raised); cursor: pointer; transition: transform .12s; }
-.p-card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.p-card-title { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 15px; line-height: 1.25; min-height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.p-card-title:active { color: var(--p-accent); }
 /* the panel fits the phone's 393 px height without scrolling */
 .p-panel { gap: 8px; padding: 12px 16px; }
 .p-panel-thumb { max-height: 108px; }
@@ -129,3 +103,10 @@ button { font: inherit; color: inherit; }
 .p-sending { box-shadow: 0 0 0 3px var(--p-accent), 0 0 18px rgba(255, 106, 26, .55); animation: p-glow .9s ease-in-out infinite; }
 @keyframes p-glow { 50% { box-shadow: 0 0 0 3px var(--p-accent), 0 0 4px rgba(255, 106, 26, .2); } }
 @media (prefers-reduced-motion: reduce) { .p-sending { animation: none; } }
+
+/* the laptop's state, at the bottom of the lists column */
+.p-col-status { margin-top: auto; padding: 14px 12px 4px; }
+.p-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--p-text2); }
+.p-status-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--p-green); box-shadow: 0 0 8px var(--p-green); font-size: 0; }
+.p-status[data-status='closed'] .p-status-dot { background: var(--p-text3); box-shadow: none; }
+.p-status[data-status='busy'] .p-status-dot { width: 26px; height: 18px; border-radius: 9px; background: var(--p-accent); box-shadow: none; color: #160800; font-size: 11px; font-weight: 700; display: grid; place-items: center; }

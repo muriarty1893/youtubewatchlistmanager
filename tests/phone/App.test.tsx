@@ -9,10 +9,9 @@ afterEach(cleanup);
 
 const renderApp = (s: ReturnType<typeof stubClient>) => render(<PhoneRoot client={s.client} env="test" />);
 
-test('shows the rail', () => {
+test('opens on Watch Later, with the lists column', () => {
   renderApp(stubClient({ snapshot: snapshotWith() }));
-  for (const name of ['Home', 'Watch Later']) expect(screen.getByRole('button', { name })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: 'Lists' })).toBeNull();
+  expect(within(screen.getByRole('complementary', { name: 'Lists' })).getByRole('button', { name: /Watch Later/ }).getAttribute('aria-pressed')).toBe('true');
 });
 
 test("can't reach the laptop", () => {
@@ -25,10 +24,10 @@ test('a schema error is shown instead of guessing', () => {
   expect(screen.getByText(/different version \(schema 2\)/)).toBeTruthy();
 });
 
-test('manager closed: banner and grey dot', () => {
+test('manager closed: View only and a grey dot', () => {
   const s = stubClient({ snapshot: snapshotWith(), managerOpen: false });
   const { container } = renderApp(s);
-  expect(within(screen.getByRole('navigation')).getByText('View only')).toBeTruthy();
+  expect(within(screen.getByRole('complementary', { name: 'Lists' })).getByText('View only')).toBeTruthy();
   expect(container.querySelector('[data-status]')!.getAttribute('data-status')).toBe('closed');
 });
 
