@@ -1,6 +1,6 @@
 // The videos as cards, three to a row, drawn only near the screen. A card has no buttons: a tap on the
-// thumbnail plays it on the laptop, and a tap on the title slides Watched and Remove in over the
-// thumbnail (a second tap, or a tap on that thumbnail, hides them). A long press (450 ms, moving less
+// thumbnail plays it on the laptop, and a tap on the title fills the card with Watched and Remove (a
+// tap around them, or anywhere outside the card, hides them). A long press (450 ms, moving less
 // than 8 px) starts selection; then a tap toggles.
 
 import { IconCheck, IconTrash } from '@tabler/icons-react';
@@ -149,13 +149,15 @@ export function VideoGrid(p: VideoGridProps) {
                     <span className="p-dur">{v.durationSec === null ? '—' : formatDuration(v.durationSec)}</span>
                   </div>
                   {p.expanded === v.entryId && p.selection === null && (
-                    // over the bottom of the thumbnail
-                    <div className="p-cardacts" role="group" aria-label="Video actions" style={{ top: Math.round((cardW * 9) / 16) - 58 }}>
+                    // over the whole card; a tap on the space around the buttons closes it
+                    <div className="p-cardacts" role="group" aria-label="Video actions" onClick={(e) => e.target === e.currentTarget && p.onCloseSheet()}>
                       <button type="button" className={'p-cardact' + (watched ? ' p-qon' : '')} aria-label={watched ? 'Mark unwatched' : 'Mark watched'} disabled={!p.canWrite} onClick={() => p.onAction(v, { kind: 'watched', on: !watched })}>
-                        <IconCheck size={18} /> {watched ? 'Unwatched' : 'Watched'}
+                        <IconCheck size={30} />
+                        <span>{watched ? 'Unwatched' : 'Watched'}</span>
                       </button>
                       <button type="button" className="p-cardact p-danger" aria-label="Remove" disabled={!p.canWrite} onClick={() => p.onAction(v, { kind: 'remove' })}>
-                        <IconTrash size={18} /> Remove
+                        <IconTrash size={30} />
+                        <span>Remove</span>
                       </button>
                     </div>
                   )}

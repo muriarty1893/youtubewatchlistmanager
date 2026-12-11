@@ -91,16 +91,16 @@ button { font: inherit; color: inherit; }
 .p-act:disabled { opacity: .35; }
 .p-act.p-danger { color: var(--p-red); }
 
-/* a card's actions: Watched and Remove slide in over the bottom of its thumbnail */
-.p-vcard.p-open .p-thumb::after { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 25%, rgba(0, 0, 0, .78)); animation: p-fade .2s ease-out; }
-.p-vcard.p-open .p-dur { opacity: 0; }
-@keyframes p-fade { from { opacity: 0; } }
-.p-cardacts { position: absolute; left: 8px; right: 8px; height: 50px; z-index: 4; display: flex; gap: 8px; align-items: center; }
-.p-cardact { flex: 1; min-width: 0; height: 44px; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .14); background: rgba(24, 24, 27, .9); backdrop-filter: blur(6px); color: var(--p-text); font-size: 14px; font-weight: 500; display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; white-space: nowrap; animation: p-act-in .24s cubic-bezier(.2, .8, .2, 1) backwards; transition: transform .1s; }
-.p-cardact:nth-child(2) { animation-delay: .05s; }
-.p-cardact:active { transform: scale(.95); }
+
+/* a card's actions: Watched and Remove fill the whole card */
+.p-cardacts { position: absolute; inset: -4px; z-index: 4; display: flex; gap: 8px; padding: 8px; border-radius: 16px; background: rgba(12, 12, 14, .88); backdrop-filter: blur(8px); border: 1px solid #34343b; animation: p-acts-in .22s cubic-bezier(.2, .8, .2, 1); }
+@keyframes p-acts-in { from { opacity: 0; transform: scale(.96); } }
+.p-cardact { flex: 1; min-width: 0; border-radius: 12px; border: 1px solid rgba(255, 255, 255, .1); background: #1d1d21; color: var(--p-text); font-size: 16px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; cursor: pointer; animation: p-act-in .26s cubic-bezier(.2, .8, .2, 1) backwards; transition: transform .1s, background .15s; }
+.p-cardact:nth-child(1) { animation-delay: .04s; }
+.p-cardact:nth-child(2) { animation-delay: .09s; }
+.p-cardact:active { transform: scale(.96); background: #26262b; }
 .p-cardact:disabled { opacity: .45; }
 .p-cardact.p-qon { color: var(--p-green); }
 .p-cardact.p-danger { color: var(--p-red); }
-@keyframes p-act-in { from { opacity: 0; transform: translateY(14px); } }
-@media (prefers-reduced-motion: reduce) { .p-cardact, .p-vcard.p-open .p-thumb::after { animation: none; } }
+@keyframes p-act-in { from { opacity: 0; transform: translateY(12px); } }
+@media (prefers-reduced-motion: reduce) { .p-cardacts, .p-cardact { animation: none; } }

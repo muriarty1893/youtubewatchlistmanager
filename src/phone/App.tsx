@@ -241,7 +241,11 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   return (
     <div
       className="p-app"
-      onPointerDownCapture={(e) => void (swipe.current = { x: e.clientX, y: e.clientY, at: Date.now() })}
+      onPointerDownCapture={(e) => {
+        swipe.current = { x: e.clientX, y: e.clientY, at: Date.now() };
+        // a tap anywhere outside the open card closes its actions
+        if (expanded !== null && !(e.target as Element).closest?.('.p-vcard.p-open')) setExpanded(null);
+      }}
       onPointerUpCapture={(e) => {
         const st = swipe.current;
         swipe.current = null;
