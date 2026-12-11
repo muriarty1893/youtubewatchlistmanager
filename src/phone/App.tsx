@@ -68,6 +68,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const [open, setOpen] = useState<{ video: PhoneVideo; view: PhoneView } | null>(null);
   const [picker, setPicker] = useState<{ mode: 'add' | 'move'; videos: PhoneVideo[]; view: PhoneView } | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [playing, setPlaying] = useState<string | null>(null);
   const pending = useRef(new Map<string, Pending>());
   const nextToast = useRef(0);
 
@@ -134,13 +135,18 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
     void client.send('add-to-lists', { videoIds: videos.map((v) => v.videoId), listIds: [listId], move: mode === 'move' }).then((r) => reportSend(r, { label, undo: undoOp }));
   }
 
+  function play(video: PhoneVideo) {
+    setPlaying(video.videoId);
+    void client.play(video.videoId).then((ok) => {
+      setPlaying(null);
+      toast(ok ? 'Playing on the laptop' : "Couldn't open it on the laptop", ok ? 'ok' : 'error');
+    });
+  }
+
   function onPanelAction(a: Action) {
     if (open === null) return;
     const { video, view } = open;
-    if (a.kind === 'play') {
-      void client.play(video.videoId).then((ok) => toast(ok ? 'Playing on the laptop' : "Couldn't open it on the laptop", ok ? 'ok' : 'error'));
-      return;
-    }
+    if (a.kind === 'play') return play(video);
     setOpen(null);
     if (a.kind === 'remove') remove(view, [video]);
     else if (a.kind === 'watched') markWatched([video], a.on);
@@ -162,6 +168,9 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const railButton = (label: string, icon: ReactNode, target: Screen, active: boolean) => (
     <button type="button" aria-label={label} className={'p-rail-btn' + (active ? ' p-active' : '')} onClick={() => go(target)}>
       {icon}
+      <span className="p-rail-label" aria-hidden="true">
+        {label}
+      </span>
     </button>
   );
 
@@ -172,12 +181,12 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
         {railButton('Watch Later', <IconPlaylist />, { kind: 'wl' }, screen.kind === 'wl')}
         {railButton('Lists', <IconListDetails />, { kind: 'lists' }, screen.kind === 'lists' || screen.kind === 'list')}
         <div className="p-rail-space" />
-        <div className="p-status" data-status={status} title={status === 'closed' ? 'Manager closed' : status === 'busy' ? `${busy} changes running` : 'Manager open'}>
-          {status === 'busy' ? String(busy) : ''}
+        <div className="p-status" data-status={status}>
+          <span className="p-status-dot">{status === 'busy' ? String(busy) : ''}</span>
+          <span className="p-status-text">{status === 'closed' ? 'View only' : status === 'busy' ? 'Working' : 'Live'}</span>
         </div>
       </nav>
       <main className="p-main">
-        {!hub.managerOpen && <div className="p-banner">Manager closed · view only</div>}
         <div className="p-screen" data-screen={screen.kind}>
           {currentView !== null && (
             <VideoScreen
@@ -188,12 +197,14 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
               managerOpen={hub.managerOpen}
               selection={selection}
               onOpen={(v) => setOpen({ video: v, view: currentView })}
+              onPlay={play}
+              playing={playing}
               onLongPress={(v) => setSelection(new Set([v.videoId]))}
               onToggle={(v) => setSelection((cur) => toggle(cur, v.videoId))}
               initialRect={initialRect}
             />
           )}
-          {screen.kind === 'home' && <HomeScreen snapshot={s} onOpenVideo={(v, view) => setOpen({ video: v, view })} onOpenList={(id) => go({ kind: 'list', id })} />}
+          {screen.kind === 'home' && <HomeScreen snapshot={s} onOpenVideo={(v, view) => setOpen({ video: v, view })} onOpenList={(id) => go({ kind: 'list', id })} onPlay={play} playing={playing} />}
           {screen.kind === 'lists' && <ListsScreen lists={s.lists} onOpen={(id) => go({ kind: 'list', id })} />}
         </div>
         {selection !== null && currentView !== null && (

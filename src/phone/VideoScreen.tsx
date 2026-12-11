@@ -15,8 +15,11 @@ export interface VideoScreenProps {
   managerOpen: boolean;
   selection: ReadonlySet<string> | null;
   onOpen(v: PhoneVideo): void;
+  onPlay(v: PhoneVideo): void;
   onLongPress(v: PhoneVideo): void;
   onToggle(v: PhoneVideo): void;
+  /** the video being sent to the laptop right now */
+  playing: string | null;
   initialRect?: { width: number; height: number } | undefined;
 }
 
@@ -49,7 +52,7 @@ export function VideoScreen(p: VideoScreenProps) {
           {videos.length === 0 ? (
             <div className="p-empty">{entries.length === 0 ? 'Nothing here.' : 'No videos match.'}</div>
           ) : (
-            <VideoList videos={videos} watched={watched} pendingIds={pendingIds} selection={p.selection} onOpen={p.onOpen} onLongPress={p.onLongPress} onToggle={p.onToggle} initialRect={p.initialRect} />
+            <VideoList videos={videos} watched={watched} pendingIds={pendingIds} selection={p.selection} onOpen={p.onOpen} onPlay={p.onPlay} playing={p.playing} onLongPress={p.onLongPress} onToggle={p.onToggle} initialRect={p.initialRect} />
           )}
         </>
       )}

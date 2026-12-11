@@ -16,7 +16,7 @@ afterEach(() => {
 const RECT = { width: 800, height: 380 };
 const noop = () => {};
 const list = (videos: PhoneVideo[], over: Partial<Parameters<typeof VideoList>[0]> = {}) =>
-  render(<VideoList videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} onOpen={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />);
+  render(<VideoList videos={videos} watched={new Set()} pendingIds={new Set()} selection={null} onOpen={noop} onPlay={noop} onLongPress={noop} onToggle={noop} initialRect={RECT} {...over} />);
 
 test('only the visible rows are drawn, even for 5000 videos', () => {
   const { container } = list(Array.from({ length: 5000 }, (_, i) => video(`v${i}`)));

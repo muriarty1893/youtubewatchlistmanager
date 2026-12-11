@@ -22,7 +22,7 @@ const s = snapshotWith({
   },
 });
 
-const renderHome = (over: Partial<Parameters<typeof HomeScreen>[0]> = {}) => render(<HomeScreen snapshot={s} onOpenVideo={() => {}} onOpenList={() => {}} {...over} />);
+const renderHome = (over: Partial<Parameters<typeof HomeScreen>[0]> = {}) => render(<HomeScreen snapshot={s} onOpenVideo={() => {}} onOpenList={() => {}} onPlay={() => {}} {...over} />);
 
 test('the summary line', () => {
   renderHome();

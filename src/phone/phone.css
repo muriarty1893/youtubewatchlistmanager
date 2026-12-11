@@ -5,17 +5,20 @@ body { font-size: 17px; -webkit-tap-highlight-color: transparent; }
 button { font: inherit; color: inherit; }
 
 .p-app { display: flex; height: 100%; }
-.p-rail { flex: none; width: 64px; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 12px 0; border-right: 1px solid var(--p-border); }
-.p-rail-btn { width: 48px; height: 48px; border-radius: 14px; border: 0; background: none; color: var(--p-text2); display: grid; place-items: center; cursor: pointer; }
-.p-rail-btn svg { width: 28px; height: 28px; }
+.p-rail { flex: none; width: 84px; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 0; border-right: 1px solid var(--p-border); }
+.p-rail-btn { width: 72px; height: 62px; border-radius: 16px; border: 0; background: none; color: var(--p-text2); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; cursor: pointer; transition: background .15s, color .15s; }
+.p-rail-btn svg { width: 26px; height: 26px; }
+.p-rail-label { font-size: 12px; font-weight: 500; line-height: 1; white-space: nowrap; }
+.p-rail-btn:active { transform: scale(.95); }
 .p-rail-btn.p-active { background: var(--p-raised); color: var(--p-accent); }
 .p-rail-space { flex: 1; }
-.p-status { width: 14px; height: 14px; border-radius: 50%; background: var(--p-green); font-size: 0; }
-.p-status[data-status='closed'] { background: var(--p-text3); }
-.p-status[data-status='busy'] { width: 30px; height: 22px; border-radius: 11px; background: var(--p-accent); color: #160800; font-size: 13px; font-weight: 700; display: grid; place-items: center; }
+.p-status { display: flex; flex-direction: column; align-items: center; gap: 5px; padding-bottom: 2px; }
+.p-status-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--p-green); box-shadow: 0 0 8px var(--p-green); font-size: 0; }
+.p-status-text { font-size: 12px; color: var(--p-text2); }
+.p-status[data-status='closed'] .p-status-dot { background: var(--p-text3); box-shadow: none; }
+.p-status[data-status='busy'] .p-status-dot { width: 28px; height: 20px; border-radius: 10px; background: var(--p-accent); box-shadow: none; color: #160800; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
 
 .p-main { flex: 1; min-width: 0; display: flex; flex-direction: column; position: relative; }
-.p-banner { flex: none; padding: 6px 16px; background: var(--p-raised); color: var(--p-text2); font-size: 15px; border-bottom: 1px solid var(--p-border); }
 .p-screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 
 .p-full { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; text-align: center; padding: 24px; }
@@ -39,7 +42,14 @@ button { font: inherit; color: inherit; }
 .p-row { display: flex; align-items: center; gap: 14px; padding: 6px 16px; cursor: pointer; user-select: none; -webkit-user-select: none; touch-action: pan-y; }
 .p-row:active { background: var(--p-hover); }
 .p-row.p-selected { background: color-mix(in srgb, var(--p-accent) 16%, transparent); }
-.p-thumb { position: relative; flex: none; width: 128px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--p-raised); }
+.p-thumb { position: relative; flex: none; width: 128px; height: 72px; border-radius: 10px; overflow: hidden; background: var(--p-raised); transition: transform .12s; }
+.p-thumb:active, .p-card-thumb:active { transform: scale(.95); }
+/* the play badge says what a thumbnail tap does; orange and pulsing while it is being sent */
+.p-play-badge { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: rgba(0, 0, 0, .62); color: #fff; display: grid; place-items: center; backdrop-filter: blur(2px); }
+.p-play-badge svg { margin-left: 2px; }
+.p-sending .p-play-badge { background: var(--p-accent); color: #160800; animation: p-pulse .8s ease-in-out infinite; }
+@keyframes p-pulse { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { .p-sending .p-play-badge { animation: none; } }
 .p-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .p-thumb-empty { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, var(--p-raised) 0 8px, var(--p-card) 8px 16px); }
 .p-dur { position: absolute; right: 5px; bottom: 5px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .8); font-size: 13px; font-weight: 600; }
@@ -100,10 +110,12 @@ button { font: inherit; color: inherit; }
 .p-shelf-link { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 0; color: var(--p-text2); cursor: pointer; }
 .p-shelf-row { display: flex; gap: 12px; overflow-x: auto; padding: 0 16px 6px; scrollbar-width: none; }
 .p-shelf-row::-webkit-scrollbar { display: none; }
-.p-card { flex: none; width: 176px; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: flex; flex-direction: column; gap: 6px; }
-.p-card-thumb { position: relative; width: 176px; height: 99px; border-radius: 12px; overflow: hidden; background: var(--p-raised); }
+.p-card { flex: none; width: 200px; display: flex; flex-direction: column; gap: 6px; }
+.p-card-thumb { position: relative; display: block; width: 200px; height: 112px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--p-raised); cursor: pointer; transition: transform .12s; }
 .p-card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.p-card-title { font-size: 15px; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.p-card-thumb .p-play-badge { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
+.p-card-title { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 15px; line-height: 1.25; min-height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.p-card-title:active { color: var(--p-accent); }
 .p-querybar { padding-top: 12px; }
 .p-search-count { color: var(--p-text3); font-size: 14px; white-space: nowrap; }
 /* the panel fits the phone's 393 px height without scrolling */

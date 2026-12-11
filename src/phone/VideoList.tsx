@@ -1,5 +1,6 @@
-// A virtualized list of video rows. A tap opens (or, in selection mode, toggles); a long press of 450 ms
-// without moving more than 8 px starts selection.
+// A virtualized list of video rows. A tap on the thumbnail plays the video on the laptop, a tap elsewhere
+// opens it (in selection mode either one toggles); a long press of 450 ms without moving more than 8 px
+// starts selection.
 
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useRef, type PointerEvent } from 'react';
@@ -13,6 +14,8 @@ export interface VideoListProps {
   /** null: not in selection mode */
   selection: ReadonlySet<string> | null;
   onOpen(v: PhoneVideo): void;
+  onPlay(v: PhoneVideo): void;
+  playing?: string | null;
   onLongPress(v: PhoneVideo): void;
   onToggle(v: PhoneVideo): void;
   /** tests: a fixed viewport instead of measuring */
@@ -59,13 +62,14 @@ export function VideoList(p: VideoListProps) {
       press.current = null; // a scroll, not a press
     }
   };
-  const up = (v: PhoneVideo) => () => {
+  const up = (v: PhoneVideo) => (e: PointerEvent) => {
     const pr = press.current;
     press.current = null;
     if (!pr) return;
     if (pr.timer) clearTimeout(pr.timer);
     if (pr.long) return;
     if (p.selection !== null) p.onToggle(v);
+    else if ((e.target as Element).closest?.('.p-thumb')) p.onPlay(v);
     else p.onOpen(v);
   };
   const cancel = () => {
@@ -90,7 +94,7 @@ export function VideoList(p: VideoListProps) {
               onPointerCancel={cancel}
               onContextMenu={(e) => e.preventDefault()}
             >
-              <VideoRow video={v} watched={p.watched.has(v.videoId)} pending={p.pendingIds.has(v.videoId)} selected={p.selection === null ? null : p.selection.has(v.videoId)} />
+              <VideoRow video={v} watched={p.watched.has(v.videoId)} pending={p.pendingIds.has(v.videoId)} selected={p.selection === null ? null : p.selection.has(v.videoId)} playing={p.playing === v.videoId} />
             </div>
           );
         })}

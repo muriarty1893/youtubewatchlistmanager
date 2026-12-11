@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 // The phone app's shell and its full-screen states (spec §7).
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
 import { PhoneRoot } from '../../src/phone/App';
 import { snapshotWith, stubClient, video } from './stubClient';
@@ -27,7 +27,7 @@ test('a schema error is shown instead of guessing', () => {
 test('manager closed: banner and grey dot', () => {
   const s = stubClient({ snapshot: snapshotWith(), managerOpen: false });
   const { container } = renderApp(s);
-  expect(screen.getByText('Manager closed · view only')).toBeTruthy();
+  expect(within(screen.getByRole('navigation')).getByText('View only')).toBeTruthy();
   expect(container.querySelector('[data-status]')!.getAttribute('data-status')).toBe('closed');
 });
 
@@ -42,5 +42,5 @@ test('the status dot shows open, then busy with a count', () => {
     }),
   );
   expect(dot().getAttribute('data-status')).toBe('busy');
-  expect(dot().textContent).toBe('2');
+  expect(dot().querySelector('.p-status-dot')!.textContent).toBe('2');
 });
