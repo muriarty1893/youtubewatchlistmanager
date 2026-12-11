@@ -49,7 +49,8 @@ Videos the user taps play **on the laptop**, not on the phone.
   widget on port 8791.
 - The PhoneBox panel itself is served from `http://appassets.androidplatform.net`, which is **not** a
   secure context, so nothing inside it is either. The phone app must not need secure-context APIs
-  (service workers, AudioWorklet, `crypto.subtle`, clipboard write). It doesn't.
+  (service workers, AudioWorklet, `crypto.subtle`, `crypto.randomUUID`, clipboard write). Command ids use
+  `crypto.getRandomValues`, which works anywhere.
 - The panel's main thread is busy (charts, clocks). The phone app must keep its own work light:
   virtualized lists, no heavy work per frame.
 - Screen: 2400×1080 at 440 dpi, landscape, which is about **873×393 CSS px** for a full-page widget.
@@ -144,20 +145,19 @@ interface Snapshot {
   sentAt: number;
   wl: { total: number; entries: PhoneVideo[] };          // Watch Later, in YouTube's order
   lists: PhoneList[];                                      // tree order, from treeRows()
-  listEntries: Record<string, { entryId: string; videoId: string }[]>; // lists loaded so far
+  listEntries: Record<string, PhoneVideo[]>;              // lists loaded so far (a list can hold videos no longer in Watch Later)
   home: PhoneHome;                                         // from dashboardOf(state)
   watched: string[];                                       // video ids
   notes: Record<string, { text: string; tags: string[] }>;
   pending: { opId: string; kind: OpKind; label: string; status: OpStatus; videoIds: string[] }[];
 }
-type PhoneVideo = Pick<Entry, 'entryId' | 'videoId' | 'title' | 'channelName' | 'durationSec'
-  | 'publishedText' | 'progressPct' | 'thumbnailUrl' | 'isShort' | 'available'> & { copies: number };
+type PhoneVideo = Entry & { copies: number };  // whole entries, so the phone reuses applyView() from view/query.ts
 interface PhoneList { id: string; name: string; count: number; depth: number; pinned: boolean }
 ```
 
 - `PhoneHome` is a trimmed `Dashboard`. It holds video ids instead of whole videos, and the phone looks
   those up in `wl.entries`.
-- Size: about 1.2 MB of JSON for 4,600 videos, about 200 KB gzipped. That's fine over USB, and it's only
+- Size: about 1.3 MB of JSON for 4,600 videos, about 250 KB gzipped. That's fine over USB, and it's only
   refetched when the version changes.
 - The phone refuses a snapshot with an unknown `schema`. It shows "The laptop has a newer/older version:
   update" instead of guessing.
@@ -170,7 +170,7 @@ after a network error.
 | `kind` | `args` | Controller call |
 |---|---|---|
 | `remove` | `{ entryIds }` | `remove(entryIds, label)` |
-| `add-to-lists` | `{ videoIds, listIds, move }` | `addToLists(videoIds, listIds.map(id => ({ listId: id })), { removeFromWatchLater: move })`. "Move" from Watch Later sets `move`. Inside a list view, "Move" uses `removeFromLists: true` instead, as on the desktop. Answered with `{ queued }` or `{ error }` → `rejected` |
+| `add-to-lists` | `{ videoIds, listIds, move }` | `addToLists(videoIds, listIds.map(id => ({ listId: id })), { removeFromWatchLater: move })`. **Move is offered only in the Watch Later view**; in a list view the phone offers Add to list and Remove from this list (the desktop's `removeFromLists` takes videos out of every other list, which isn't a move). `{ error }` → `rejected` |
 | `remove-from-list` | `{ listId, entryIds }` | `removeFromList(listId, entryIds)` |
 | `mark-watched` | `{ videoIds, on }` | `markWatched(videoIds, on)` |
 | `undo` | `{ opId? }` | `undo(opId)` |
@@ -196,9 +196,9 @@ Landscape, about 873×393 CSS px. A 64 px left rail, with content to its right.
 - **Lists:** the list tree from `treeRows()`, indented, with counts. Tapping one opens it in the list view.
 - **Video panel** (tap a row): slides in from the right over about 45% of the width. It shows a large thumb,
   title, channel, duration, notes and tags, and the buttons **▶ Play on laptop** (largest), Add to list,
-  Move to list, Watched, Remove. "Move/Add to list" opens a list picker.
+  Move to list (Watch Later only), Watched, Remove (from Watch Later, or from this list in a list view). "Move/Add to list" opens a list picker.
 - **Selection:** a long press starts selection mode, and taps then toggle rows. A bottom bar shows
-  Remove · Move to list · Watched · Cancel, with the count.
+  Remove · Move to list (Watch Later) or Add to list (a list) · Watched · Cancel, with the count.
 - **Toasts:** after every write: "3 videos removed · Undo". A rejected command shows a red toast with the
   extension's message.
 - **States:** loading skeletons, an empty Watch Later, no search results, can't reach the laptop, wrong schema.
