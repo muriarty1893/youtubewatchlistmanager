@@ -30,12 +30,6 @@ button { font: inherit; color: inherit; }
 .p-empty { flex: 1; display: grid; place-items: center; color: var(--p-text2); font-size: 18px; padding: 24px; text-align: center; }
 
 
-/* the play badge says what a thumbnail tap does; orange and pulsing while it is being sent */
-.p-play-badge { position: absolute; left: 50%; top: 50%; width: 38px; height: 38px; margin: -19px 0 0 -19px; border-radius: 50%; background: rgba(0, 0, 0, .62); color: #fff; display: grid; place-items: center; backdrop-filter: blur(2px); }
-.p-play-badge svg { margin-left: 2px; }
-.p-sending .p-play-badge { background: var(--p-accent); color: #160800; animation: p-pulse .8s ease-in-out infinite; }
-@keyframes p-pulse { 50% { transform: scale(1.18); } }
-@media (prefers-reduced-motion: reduce) { .p-sending .p-play-badge { animation: none; } }
 .p-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .p-thumb-empty { position: absolute; inset: 0; background: repeating-linear-gradient(135deg, var(--p-raised) 0 8px, var(--p-card) 8px 16px); }
 .p-dur { position: absolute; right: 5px; bottom: 5px; padding: 1px 6px; border-radius: 6px; background: rgba(0, 0, 0, .8); font-size: 13px; font-weight: 600; }
@@ -85,7 +79,6 @@ button { font: inherit; color: inherit; }
 .p-card { flex: none; width: 200px; display: flex; flex-direction: column; gap: 6px; }
 .p-card-thumb { position: relative; display: block; width: 200px; height: 112px; padding: 0; border: 0; border-radius: 12px; overflow: hidden; background: var(--p-raised); cursor: pointer; transition: transform .12s; }
 .p-card-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.p-card-thumb .p-play-badge { width: 44px; height: 44px; margin: -22px 0 0 -22px; }
 .p-card-title { padding: 0; border: 0; background: none; text-align: left; cursor: pointer; font-size: 15px; line-height: 1.25; min-height: 38px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .p-card-title:active { color: var(--p-accent); }
 /* the panel fits the phone's 393 px height without scrolling */
@@ -131,3 +124,8 @@ button { font: inherit; color: inherit; }
 .p-qbtn:disabled { opacity: .35; }
 .p-qbtn.p-qon { color: var(--p-green); border-color: color-mix(in srgb, var(--p-green) 45%, var(--p-border)); }
 .p-qbtn.p-danger { color: var(--p-red); }
+
+/* while a tapped thumbnail is being sent to the laptop: an orange glow */
+.p-sending { box-shadow: 0 0 0 3px var(--p-accent), 0 0 18px rgba(255, 106, 26, .55); animation: p-glow .9s ease-in-out infinite; }
+@keyframes p-glow { 50% { box-shadow: 0 0 0 3px var(--p-accent), 0 0 4px rgba(255, 106, 26, .2); } }
+@media (prefers-reduced-motion: reduce) { .p-sending { animation: none; } }

@@ -1,6 +1,6 @@
 // Home: how full Watch Later is, then rows of videos to pick from (spec §7).
 
-import { IconChevronRight, IconPlayerPlayFilled } from '@tabler/icons-react';
+import { IconChevronRight } from '@tabler/icons-react';
 import { fmt, formatDuration, thumbFor } from '../manager/format';
 import { LIST_COLORS } from '../manager/theme';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
@@ -24,9 +24,6 @@ function Card({ v, onOpen, onPlay, playing }: { v: PhoneVideo; onOpen(): void; o
     <div className="p-card">
       <button type="button" className={'p-card-thumb' + (playing ? ' p-sending' : '')} aria-label={`Play ${v.title}`} onClick={onPlay}>
         {v.available ? <img src={thumbFor(v.videoId, v.thumbnailUrl)} alt="" loading="lazy" decoding="async" /> : <span className="p-thumb-empty" />}
-        <span className="p-play-badge" aria-hidden="true">
-          <IconPlayerPlayFilled size={22} />
-        </span>
         {v.durationSec !== null && <span className="p-dur">{formatDuration(v.durationSec)}</span>}
       </button>
       <button type="button" className="p-card-title" aria-label={v.title} onClick={onOpen}>

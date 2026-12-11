@@ -87,3 +87,13 @@ test('Home shows each Watch Later video once, in the first row it fits', () => {
     { title: 'Recently added', cards: ['One', 'Two'] },
   ]);
 });
+
+test('thumbnails carry no play icon, on the Watch Later page or on Home', () => {
+  setup();
+  expect(document.querySelector('[data-row="v1"] .p-thumb')).toBeTruthy();
+  expect(document.querySelectorAll('.p-play-badge')).toHaveLength(0);
+  cleanup();
+  render(<HomeScreen snapshot={home()} onOpenVideo={() => {}} onOpenList={() => {}} onPlay={() => {}} />);
+  expect(document.querySelector('.p-card-thumb')).toBeTruthy();
+  expect(document.querySelectorAll('.p-play-badge')).toHaveLength(0);
+});

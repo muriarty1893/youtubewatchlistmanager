@@ -2,7 +2,7 @@
 // plays it on the laptop, a tap elsewhere opens it, and three quick buttons act on it at once. A long
 // press (450 ms, moving less than 8 px) starts selection; then a tap toggles and the buttons hide.
 
-import { IconCheck, IconFolderPlus, IconFolderShare, IconPlayerPlayFilled, IconTrash } from '@tabler/icons-react';
+import { IconCheck, IconFolderPlus, IconFolderShare, IconTrash } from '@tabler/icons-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { formatDuration, thumbFor } from '../manager/format';
@@ -134,13 +134,7 @@ export function VideoGrid(p: VideoGridProps) {
                 >
                   <div className={'p-thumb' + (p.playing === v.videoId ? ' p-sending' : '')} role="button" aria-label={`Play ${v.title}`} style={{ height: Math.round((cardW * 9) / 16) }}>
                     {v.available ? <img src={thumbFor(v.videoId, v.thumbnailUrl)} alt="" loading="lazy" decoding="async" /> : <span className="p-thumb-empty" />}
-                    {p.selection === null ? (
-                      <span className="p-play-badge" aria-hidden="true">
-                        <IconPlayerPlayFilled size={22} />
-                      </span>
-                    ) : (
-                      <span className={'p-check' + (selected ? ' p-on' : '')} aria-label={selected ? 'Selected' : 'Not selected'} />
-                    )}
+                    {p.selection !== null && <span className={'p-check' + (selected ? ' p-on' : '')} aria-label={selected ? 'Selected' : 'Not selected'} />}
                     {v.copies > 1 && <span className="p-copies">×{v.copies}</span>}
                     {watched && (
                       <span className="p-watched-tag">
