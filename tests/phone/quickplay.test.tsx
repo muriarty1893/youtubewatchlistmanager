@@ -55,7 +55,7 @@ test('in selection mode a thumbnail tap selects instead of playing', async () =>
 test('the rail names its places, and says when the laptop is view only', () => {
   setup({ managerOpen: false });
   const nav = within(screen.getByRole('navigation'));
-  for (const label of ['Home', 'Watch Later', 'Lists']) expect(nav.getByText(label)).toBeTruthy();
+  for (const label of ['Home', 'Watch Later']) expect(nav.getByText(label)).toBeTruthy();
   expect(nav.getByText('View only')).toBeTruthy();
 });
 

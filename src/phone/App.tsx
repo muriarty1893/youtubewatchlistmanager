@@ -3,22 +3,23 @@
 // user's actions into commands for the hub, and their results into toasts with Undo.
 
 import { MantineProvider } from '@mantine/core';
-import { IconHome, IconListDetails, IconPlaylist } from '@tabler/icons-react';
+import { IconHome, IconPlaylist } from '@tabler/icons-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { PhoneVideo, Snapshot } from '../phonelink/protocol';
 import { BulkBar } from './BulkBar';
 import { HomeScreen } from './HomeScreen';
 import type { HubClient, SendResult } from './hubClient';
 import { ListPicker } from './ListPicker';
-import { ListsScreen } from './ListsScreen';
 import { phoneCssVars, phoneTheme } from './theme';
 import { Toasts, type Toast } from './Toasts';
 import { useHub } from './useHub';
 import { VideoPanel, type Action } from './VideoPanel';
+import type { QuickAction } from './VideoGrid';
 import { VideoScreen } from './VideoScreen';
 import type { PhoneView } from './views';
 
-export type Screen = { kind: 'home' } | { kind: 'wl' } | { kind: 'lists' } | { kind: 'list'; id: string };
+/** Home, or the Watch Later page showing Watch Later or one list */
+export type Screen = { kind: 'home' } | { kind: 'videos'; view: PhoneView };
 
 export interface PhoneRootProps {
   client: HubClient;
@@ -66,6 +67,8 @@ interface Pending {
 export function App({ client, initialRect }: { client: HubClient; initialRect?: { width: number; height: number } | undefined }) {
   const hub = useHub(client);
   const [screen, setScreen] = useState<Screen>({ kind: 'home' });
+  /** what the Watch Later page showed last: the rail goes back to it */
+  const [lastView, setLastView] = useState<PhoneView>({ kind: 'wl' });
   const [selection, setSelection] = useState<ReadonlySet<string> | null>(null);
   const [open, setOpen] = useState<{ video: PhoneVideo; view: PhoneView } | null>(null);
   const [picker, setPicker] = useState<{ mode: 'add' | 'move'; videos: PhoneVideo[]; view: PhoneView } | null>(null);
@@ -122,7 +125,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const s: Snapshot = hub.snapshot;
   const canWrite = hub.managerOpen;
   const listTitle = (id: string) => s.lists.find((l) => l.id === id)?.title ?? 'the list';
-  const currentView: PhoneView | null = screen.kind === 'wl' ? { kind: 'wl' } : screen.kind === 'list' ? { kind: 'list', id: screen.id } : null;
+  const currentView: PhoneView | null = screen.kind === 'videos' ? screen.view : null;
 
   function remove(view: PhoneView, videos: PhoneVideo[]) {
     const entryIds = videos.map((v) => v.entryId);
@@ -169,8 +172,15 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
   const status = !hub.managerOpen ? 'closed' : busy > 0 ? 'busy' : 'open';
   const go = (target: Screen) => {
     setSelection(null);
+    if (target.kind === 'videos') setLastView(target.view);
     setScreen(target);
   };
+  function onQuick(video: PhoneVideo, a: QuickAction) {
+    if (currentView === null) return;
+    if (a === 'remove') remove(currentView, [video]);
+    else if (a === 'watched') markWatched([video], !s.watched.includes(video.videoId));
+    else setPicker({ mode: currentView.kind === 'wl' ? 'move' : 'add', videos: [video], view: currentView });
+  }
   const railButton = (label: string, icon: ReactNode, target: Screen, active: boolean) => (
     <button type="button" aria-label={label} className={'p-rail-btn' + (active ? ' p-active' : '')} onClick={() => go(target)}>
       {icon}
@@ -184,8 +194,7 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
     <div className="p-app">
       <nav className="p-rail">
         {railButton('Home', <IconHome />, { kind: 'home' }, screen.kind === 'home')}
-        {railButton('Watch Later', <IconPlaylist />, { kind: 'wl' }, screen.kind === 'wl')}
-        {railButton('Lists', <IconListDetails />, { kind: 'lists' }, screen.kind === 'lists' || screen.kind === 'list')}
+        {railButton('Watch Later', <IconPlaylist />, { kind: 'videos', view: lastView }, screen.kind === 'videos')}
         <div className="p-rail-space" />
         <div className="p-status" data-status={status}>
           <span className="p-status-dot">{status === 'busy' ? String(busy) : ''}</span>
@@ -196,7 +205,6 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
         <div className="p-screen" data-screen={screen.kind}>
           {currentView !== null && (
             <VideoScreen
-              key={currentView.kind === 'list' ? currentView.id : 'wl'}
               snapshot={s}
               view={currentView}
               client={client}
@@ -205,13 +213,14 @@ export function App({ client, initialRect }: { client: HubClient; initialRect?: 
               onOpen={(v) => setOpen({ video: v, view: currentView })}
               onPlay={play}
               playing={playing}
+              onSelectView={(view) => go({ kind: 'videos', view })}
+              onQuick={onQuick}
               onLongPress={(v) => setSelection(new Set([v.videoId]))}
               onToggle={(v) => setSelection((cur) => toggle(cur, v.videoId))}
               initialRect={initialRect}
             />
           )}
-          {screen.kind === 'home' && <HomeScreen snapshot={s} onOpenVideo={(v, view) => setOpen({ video: v, view })} onOpenList={(id) => go({ kind: 'list', id })} onPlay={play} playing={playing} />}
-          {screen.kind === 'lists' && <ListsScreen lists={s.lists} onOpen={(id) => go({ kind: 'list', id })} />}
+          {screen.kind === 'home' && <HomeScreen snapshot={s} onOpenVideo={(v, view) => setOpen({ video: v, view })} onOpenList={(id) => go({ kind: 'videos', view: { kind: 'list', id } })} onPlay={play} playing={playing} />}
         </div>
         {selection !== null && currentView !== null && (
           <BulkBar

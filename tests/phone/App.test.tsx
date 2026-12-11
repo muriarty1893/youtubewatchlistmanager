@@ -11,7 +11,8 @@ const renderApp = (s: ReturnType<typeof stubClient>) => render(<PhoneRoot client
 
 test('shows the rail', () => {
   renderApp(stubClient({ snapshot: snapshotWith() }));
-  for (const name of ['Home', 'Watch Later', 'Lists']) expect(screen.getByRole('button', { name })).toBeTruthy();
+  for (const name of ['Home', 'Watch Later']) expect(screen.getByRole('button', { name })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Lists' })).toBeNull();
 });
 
 test("can't reach the laptop", () => {

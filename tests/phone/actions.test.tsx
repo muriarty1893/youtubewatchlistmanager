@@ -56,8 +56,8 @@ test('Remove in Watch Later sends remove, and the toast can undo it', async () =
 
 test('Remove in a list view takes it out of that list; no Move there', async () => {
   const s = setup();
-  fireEvent.click(screen.getByRole('button', { name: 'Lists' }));
-  fireEvent.click(screen.getByRole('button', { name: /Podcasts/ }));
+  openWl();
+  fireEvent.click(within(screen.getByRole('complementary', { name: 'Lists' })).getByRole('button', { name: /Podcasts/ }));
   tap(row('v9'));
   expect(panel().queryByRole('button', { name: 'Move to list' })).toBeNull();
   await act(async () => void fireEvent.click(panel().getByRole('button', { name: 'Remove' })));
